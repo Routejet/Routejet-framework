@@ -8,17 +8,44 @@ use RouteJet\Routing\Router;
 
 final class Kernel
 {
-    public function __construct(private readonly Router $router, private readonly bool $debug = false) {}
+    /** @param list<class-string<Middleware>> $middleware Global middleware, outermost first. */
+    public function __construct(
+        private readonly Router $router,
+        private readonly bool $debug = false,
+        private readonly array $middleware = [],
+    ) {
+        if ($middleware !== []) {
+            Pipeline::validate($middleware);
+        }
+    }
 
     public function handle(Request $request): Response
     {
         try {
-            [$handler, $parameters] = $this->router->match($request->method, $request->path);
-            $result = (new Dispatcher())->dispatch($handler, $request, $parameters);
-            return $result instanceof Response ? $result : Response::json($result);
+            return $this->middleware === []
+                ? $this->dispatch($request)
+                : Pipeline::run($request, $this->middleware, fn (Request $r): Response => $this->dispatch($r));
         } catch (\Throwable $exception) {
             return $this->error($exception);
         }
+    }
+
+    private function dispatch(Request $request): Response
+    {
+        try {
+            [$handler, $parameters, $middleware] = $this->router->match($request->method, $request->path);
+            return $middleware === []
+                ? $this->invoke($handler, $request, $parameters)
+                : Pipeline::run($request, $middleware, fn (Request $r): Response => $this->invoke($handler, $r, $parameters));
+        } catch (\Throwable $exception) {
+            return $this->error($exception);
+        }
+    }
+
+    private function invoke(mixed $handler, Request $request, array $parameters): Response
+    {
+        $result = (new Dispatcher())->dispatch($handler, $request, $parameters);
+        return $result instanceof Response ? $result : Response::json($result);
     }
 
     public function error(\Throwable $exception): Response
