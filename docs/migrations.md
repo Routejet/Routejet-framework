@@ -150,10 +150,10 @@ php bin/routejet migrate --path=/absolute/path/migrations
 For the Compose SQLite volume, execute migrations inside the PHP container so they target container data:
 
 ```sh
-docker compose exec php php bin/routejet migrate
+docker compose exec --user www-data php php bin/routejet migrate
 ```
 
-Use a file owner compatible with your FPM worker when creating a new SQLite file. Do not run a host CLI migration and assume it changed the separate named volume. Deployment credentials may need DDL privileges; ordinary request-time application credentials should have only the data privileges they need.
+The example command runs as the FPM worker user so a newly created SQLite file remains writable by requests. Do not run a host CLI migration and assume it changed the separate named volume. Deployment credentials may need DDL privileges; ordinary request-time application credentials should have only the data privileges they need.
 
 ## Verify
 

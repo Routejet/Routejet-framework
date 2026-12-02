@@ -116,6 +116,7 @@ With Docker Compose installed:
 ```sh
 php bin/routejet routes:cache
 docker compose up --build -d
+docker compose exec --user www-data php php bin/routejet migrate
 curl http://127.0.0.1:8080/health
 docker compose down
 ```
