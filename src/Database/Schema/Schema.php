@@ -27,7 +27,7 @@ final class Schema
     {
         $this->connection->quoteIdentifier($table);
         $sql = $this->connection->driver === 'sqlite'
-            ? "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?"
+            ? "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? COLLATE NOCASE"
             : 'SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?';
         $statement = $this->connection->execute($sql, [$table]);
         try {
@@ -50,8 +50,18 @@ final class Schema
 
     public function dropIndex(string $table, string $name): void
     {
-        $table = $this->connection->quoteIdentifier($table);
+        $quotedTable = $this->connection->quoteIdentifier($table);
         $sql = 'DROP INDEX ' . $this->connection->quoteIdentifier($name);
-        $this->connection->pdo()->exec($sql . ($this->connection->driver === 'mysql' ? ' ON ' . $table : ''));
+        if ($this->connection->driver === 'sqlite') {
+            $statement = $this->connection->execute("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ? COLLATE NOCASE AND tbl_name = ? COLLATE NOCASE", [$name, $table]);
+            try {
+                if ($statement->fetchColumn() === false) {
+                    throw new \RuntimeException('Index does not belong to the requested table.');
+                }
+            } finally {
+                $statement->closeCursor();
+            }
+        }
+        $this->connection->pdo()->exec($sql . ($this->connection->driver === 'mysql' ? ' ON ' . $quotedTable : ''));
     }
 }

@@ -197,9 +197,12 @@ PHP, '$schema->dropIfExists(\'widgets\');');
     }));
 
     $schema->create('indexed', static function (Blueprint $table): void { $table->id(); $table->string('name'); $table->index('name', 'indexed_name'); });
+    $schema->create('other_index_table', static function (Blueprint $table): void { $table->id(); });
+    migrationReject(RuntimeException::class, fn () => $schema->dropIndex('other_index_table', 'indexed_name'));
     $schema->dropIndex('indexed', 'indexed_name');
     $schema->dropColumn('indexed', 'name');
     $schema->dropIfExists('indexed');
+    $schema->dropIfExists('other_index_table');
     migrationSame(false, $schema->hasTable('indexed'));
 
     // Prove a second process/connection cannot migrate concurrently.
