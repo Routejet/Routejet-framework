@@ -1,0 +1,44 @@
+<?php
+declare(strict_types=1);
+
+namespace RouteJet;
+
+use RouteJet\Http\Kernel;
+use RouteJet\Http\Request;
+use RouteJet\Http\Response;
+use RouteJet\Routing\Router;
+
+final class Application
+{
+    public function __construct(private readonly string $basePath, private readonly bool $debug = false) {}
+
+    public function kernel(): Kernel
+    {
+        $cache = $this->basePath . '/var/cache/routes.php';
+        if (is_file($cache)) {
+            $router = Router::fromCompiled(require $cache);
+        } else {
+            $router = new Router();
+            $register = require $this->basePath . '/routes/api.php';
+            $register($router);
+        }
+        return new Kernel($router, $this->debug);
+    }
+
+    public function run(): void
+    {
+        try {
+            $kernel = $this->kernel();
+            $response = $kernel->handle(Request::capture());
+        } catch (\Throwable $exception) {
+            // Bootstrap failures must also produce a safe API response.
+            if (isset($kernel)) {
+                $response = $kernel->error($exception);
+            } else {
+                error_log((string) $exception);
+                $response = Response::json(['error' => 'Internal Server Error'], 500);
+            }
+        }
+        $response->emit(($_SERVER['REQUEST_METHOD'] ?? '') === 'HEAD');
+    }
+}
