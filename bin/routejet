@@ -36,8 +36,49 @@ try {
             throw new RuntimeException('Cannot remove route cache.');
         }
         echo "Route cache cleared. Reload FPM when OPcache timestamp validation is disabled.\n";
+    } elseif (in_array($command, ['make:migration', 'migrate', 'migrate:status', 'migrate:rollback'], true)) {
+        $name = null;
+        $table = null;
+        $directory = $base . '/database/migrations';
+        $configPath = $base . '/config.php';
+        foreach (array_slice($argv, 2) as $argument) {
+            if (str_starts_with($argument, '--path=') && strlen($argument) > 7) {
+                $directory = substr($argument, 7);
+            } elseif ($command === 'make:migration' && str_starts_with($argument, '--create=') && strlen($argument) > 9) {
+                $table = substr($argument, 9);
+            } elseif ($command !== 'make:migration' && str_starts_with($argument, '--config=') && strlen($argument) > 9) {
+                $configPath = substr($argument, 9);
+            } elseif ($command === 'make:migration' && $name === null && !str_starts_with($argument, '-')) {
+                $name = $argument;
+            } else {
+                throw new InvalidArgumentException('Unknown or invalid argument: ' . $argument);
+            }
+        }
+        if ($command === 'make:migration') {
+            if ($name === null) {
+                throw new InvalidArgumentException('Usage: php bin/routejet make:migration name [--create=table]');
+            }
+            echo 'Created: ' . (new RouteJet\Database\Migrations\MigrationCreator())->create($directory, $name, $table) . "\n";
+        } else {
+            $config = require $configPath;
+            $connection = new RouteJet\Database\Connection($config['database']);
+            $migrator = new RouteJet\Database\Migrations\Migrator($connection, $directory);
+            if ($command === 'migrate:status') {
+                foreach ($migrator->status() as $row) {
+                    printf("%-12s batch %-4s %s\n", $row['status'], $row['batch'] ?? '-', $row['migration']);
+                }
+            } else {
+                $names = $command === 'migrate' ? $migrator->migrate() : $migrator->rollback();
+                foreach ($names as $migration) {
+                    echo ($command === 'migrate' ? 'Migrated: ' : 'Rolled back: ') . $migration . "\n";
+                }
+                if ($names === []) {
+                    echo $command === 'migrate' ? "Nothing to migrate.\n" : "Nothing to roll back.\n";
+                }
+            }
+        }
     } else {
-        fwrite(STDERR, "Usage: php bin/routejet routes:cache|routes:clear\n");
+        fwrite(STDERR, "Usage: php bin/routejet routes:cache|routes:clear|make:migration|migrate|migrate:status|migrate:rollback\n");
         exit(1);
     }
 } catch (Throwable $exception) {

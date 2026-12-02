@@ -9,6 +9,7 @@ php tests/run.php
 php tests/middleware.php
 php tests/security.php
 php tests/database.php
+php tests/migrations.php
 php tests/http.php
 php -S 127.0.0.1:8000 -t public public/index.php
 ```
@@ -87,6 +88,18 @@ $page = $users->query()->select('id', 'name')->orderBy('id')->limit(25)->get();
 
 Create the schema before using a model. Values use bound parameters, identifiers and operators are restricted, model writes enforce a fillable list, and updates/deletes require a filter. Results are arrays; use cursors for incremental reads. See [models and databases](docs/models.md) for schema examples, security boundaries, transactions, configuration, and tests.
 
+## Migrations
+
+```sh
+php bin/routejet make:migration create_posts_table
+# Edit the generated file, then apply pending migrations:
+php bin/routejet migrate
+php bin/routejet migrate:status
+php bin/routejet migrate:rollback
+```
+
+The same schema builder automatically generates SQLite or MySQL SQL from the driver selected in `config.php`. An initial `users` migration is included. Migration history tracks batches and checksums; rollback reverses the latest batch. Commands run explicitly during development/deployment and add no HTTP-request migration work. MySQL DDL cannot be transactionally rolled back; failed migrations block automatic retries for inspection. Read [the migration guide](docs/migrations.md) for schema helpers, failure handling, and container commands.
+
 ## Production route cache
 
 ```sh
@@ -103,6 +116,7 @@ With Docker Compose installed:
 ```sh
 php bin/routejet routes:cache
 docker compose up --build -d
+docker compose exec --user www-data php php bin/routejet migrate
 curl http://127.0.0.1:8080/health
 docker compose down
 ```

@@ -60,7 +60,7 @@ The default `$hidden` list is `['password', 'password_hash', 'remember_token']`.
 
 ## Create the schema
 
-Tables are not created automatically. Run developer-owned schema SQL through your database administration or deployment tooling. For the example User model:
+Tables are not created during HTTP requests. Run `php bin/routejet migrate` to apply the included User migration using the configured driver. Use [portable migration files](migrations.md) for later schema changes, or developer-owned schema SQL through administration/deployment tooling. Equivalent basic schema examples for the User model:
 
 SQLite:
 
@@ -82,7 +82,7 @@ CREATE TABLE users (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 ```
 
-Use a transactional engine such as InnoDB for MySQL transactions. Schema migrations and database/account creation are outside this initial model layer.
+Use a transactional engine such as InnoDB for MySQL data transactions. Portable migrations create MySQL tables with InnoDB. Database/account creation remains deployment work; the migration runner manages tables inside the selected database.
 
 ## Read and write
 
