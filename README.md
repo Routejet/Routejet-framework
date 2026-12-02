@@ -1,0 +1,82 @@
+# RouteJet
+
+A small API framework for PHP 8.2+ and PHP-FPM. No Composer installation or third-party runtime packages are required. OPcache is the recommended production PHP extension. This is an initial core, not a complete application platform.
+
+## Run locally
+
+```sh
+php tests/run.php
+php tests/http.php
+php -S 127.0.0.1:8000 -t public public/index.php
+```
+
+The built-in server is for development only. Example endpoints:
+
+```sh
+curl http://127.0.0.1:8000/health
+curl http://127.0.0.1:8000/users/42
+curl -X POST http://127.0.0.1:8000/echo -H 'Content-Type: application/json' -d '{"hello":"world"}'
+```
+
+## Routes and handlers
+
+Register routes in `routes/api.php`. All handlers receive the request first, followed by decoded path parameters in declaration order. Parameters are strings; validate and convert identifiers inside handlers. Controllers are constructed without arguments. Returned values become JSON; return a `Response` for custom status and headers.
+
+```php
+$router->get('/users/{id}', [UserController::class, 'show']);
+$router->post('/users', static function (Request $request) {
+    return Response::json($request->json(), 201);
+});
+```
+
+Static routes take priority. Parameter routes are grouped by their full literal prefix before the first parameter and by segment count. Longer literal prefixes take priority; within a group, registration order resolves overlapping patterns. Identical parameter shapes for the same method are rejected. Parameters occupy entire nonempty segments. Paths are case sensitive; trailing slashes are significant. Matching uses the raw URL path and decodes parameters once after matching; an encoded slash therefore remains within its matched parameter. Static route declarations use unescaped paths; no Unicode normalization or canonical redirect is performed.
+
+GET supplies a HEAD fallback; an explicit HEAD handler takes priority. Emission suppresses HEAD bodies, including errors. Known paths automatically support OPTIONS with an Allow header; this is not CORS support. An explicit OPTIONS route overrides the automatic response. Unknown paths return 404, unsupported methods on known paths return 405. Request JSON is parsed lazily and invalid or empty JSON returns 400 when requested. JSON scalars and null are accepted.
+
+## Production route cache
+
+```sh
+php bin/routejet routes:cache
+php bin/routejet routes:clear
+```
+
+Build the cache during deployment, before accepting traffic. Cached tables skip route registration and pattern construction on requests. Cache publication uses a temporary file and rename. Cached routes must use controller handlers: closures are rejected. Rebuild after route changes; source changes are not checked when a cache exists. The cache is trusted executable PHP: deploy it as read-only application code, never from request input. Only deployment tooling needs write access to `var/cache`.
+
+## PHP-FPM
+
+With Docker Compose installed:
+
+```sh
+php bin/routejet routes:cache
+docker compose up --build -d
+curl http://127.0.0.1:8080/health
+docker compose down
+```
+
+The sample stack runs Nginx and PHP-FPM with four static workers and OPcache. It exposes only a localhost HTTP port. The framework has zero external PHP runtime dependencies; Docker/Nginx are deployment tools. Native Windows PHP CLI can run the tests; use Linux containers or a Linux environment for FPM validation.
+
+Treat the pool and memory settings as initial benchmark values. Measure active-worker private memory (or PSS accounting for shared OPcache), reserve memory for the OS, Nginx, and shared segments, then choose a worker limit within that budget. Increase concurrency while monitoring CPU, FPM queueing, downstream connections, latency, and errors. `memory_limit` is not worker RSS. Static pools keep workers ready but consume idle memory; dynamic pools may suit variable traffic better.
+
+For immutable production deployments set `opcache.validate_timestamps=0` and reload/replace FPM workers after publishing code and route cache. Keep timestamp validation enabled in development. Size OPcache against the actual application. Debug output is disabled by default; unexpected exceptions are logged and clients receive a generic 500. `APP_DEBUG=1` enables exception messages for development, including under the built-in server; the example FPM pool forces it off. TLS, authentication, CORS, rate limiting, middleware, and database integration are outside this first milestone. Remove the Nginx `/__baseline` location before production.
+
+## Performance verification
+
+```sh
+php benchmarks/router.php 100000
+```
+
+This measures warmed in-process routing only. It excludes HTTP, FPM scheduling, request bootstrap, and JSON dispatch. It prints process-wide peak allocated PHP memory, not per-request memory or worker RSS. Parameter cases share `/api` but have distinct full static prefixes. Patterns sharing the same full prefix and segment count still use a linear scan; test real route distributions with many such patterns before choosing a more complex matching structure.
+
+For actual HTTP tests, use an external load generator such as wrk (optional development tooling):
+
+```sh
+wrk -t2 -c16 -d10s http://127.0.0.1:8080/health
+wrk -t2 -c16 -d30s --latency http://127.0.0.1:8080/__baseline
+wrk -t2 -c16 -d30s --latency http://127.0.0.1:8080/health
+wrk -t2 -c16 -d30s --latency http://127.0.0.1:8080/users/42
+wrk -t2 -c16 -d30s --latency http://127.0.0.1:8080/missing
+```
+
+Warm every endpoint before measurement; repeat at concurrency 1, 4, 16, and 64. Record PHP/Nginx versions, hardware, container limits, pool configuration, cache mode, OPcache status, CPU, worker memory, throughput, latency distribution, and socket/status errors. The missing endpoint intentionally produces 404 responses. Use a load generator that reports p95 explicitly if required; wrk's default latency output does not include p95. Run the load generator separately when it competes with server CPU. Compare cached and uncached runs under identical conditions and report medians across multiple runs. No HTTP throughput or FPM memory claims have been established yet.
+
+PHP references: [FPM pool configuration](https://www.php.net/manual/en/install.fpm.configuration.php), [OPcache configuration](https://www.php.net/manual/en/opcache.configuration.php).

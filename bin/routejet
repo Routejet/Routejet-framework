@@ -1,0 +1,46 @@
+#!/usr/bin/env php
+<?php
+declare(strict_types=1);
+
+require dirname(__DIR__) . '/autoload.php';
+
+$base = dirname(__DIR__);
+$cache = $base . '/var/cache/routes.php';
+$command = $argv[1] ?? '';
+try {
+    if ($command === 'routes:cache') {
+        $router = new RouteJet\Routing\Router();
+        $register = require $base . '/routes/api.php';
+        $register($router);
+        $contents = "<?php\ndeclare(strict_types=1);\n\nreturn " . var_export($router->export(), true) . ";\n";
+        $directory = dirname($cache);
+        if (!is_dir($directory) && !mkdir($directory, 0775, true) && !is_dir($directory)) {
+            throw new RuntimeException('Cannot create route cache directory.');
+        }
+        $temporary = tempnam($directory, 'routes-');
+        if ($temporary === false) {
+            throw new RuntimeException('Cannot create temporary route cache.');
+        }
+        try {
+            if (file_put_contents($temporary, $contents) !== strlen($contents) || !chmod($temporary, 0644) || !rename($temporary, $cache)) {
+                throw new RuntimeException('Cannot publish route cache.');
+            }
+        } finally {
+            if (is_file($temporary)) {
+                unlink($temporary);
+            }
+        }
+        echo "Routes cached. Reload FPM when OPcache timestamp validation is disabled.\n";
+    } elseif ($command === 'routes:clear') {
+        if (is_file($cache) && !unlink($cache)) {
+            throw new RuntimeException('Cannot remove route cache.');
+        }
+        echo "Route cache cleared. Reload FPM when OPcache timestamp validation is disabled.\n";
+    } else {
+        fwrite(STDERR, "Usage: php bin/routejet routes:cache|routes:clear\n");
+        exit(1);
+    }
+} catch (Throwable $exception) {
+    fwrite(STDERR, $exception->getMessage() . "\n");
+    exit(1);
+}
