@@ -51,11 +51,27 @@ final class Kernel
     public function error(\Throwable $exception): Response
     {
         if ($exception instanceof HttpException) {
+            $message = $exception->status >= 500 && !$this->debug ? 'Internal Server Error' : $exception->getMessage();
             return $exception->status === 204
                 ? new Response('', 204, $exception->headers)
-                : Response::json(['error' => $exception->getMessage()], $exception->status, $exception->headers);
+                : $this->errorResponse($message, $exception->status, $exception->headers);
         }
         error_log((string) $exception);
-        return Response::json(['error' => $this->debug ? $exception->getMessage() : 'Internal Server Error'], 500);
+        return $this->errorResponse($this->debug ? $exception->getMessage() : 'Internal Server Error', 500);
+    }
+
+    private function errorResponse(string $message, int $status, array $headers = []): Response
+    {
+        // Invalid UTF-8 in an exception must not crash the error renderer itself.
+        $body = json_encode(['error' => $message], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+        foreach ($headers as $name => $value) {
+            if (is_string($name) && in_array(strtolower($name), ['content-type', 'cache-control'], true)) {
+                unset($headers[$name]);
+            }
+        }
+        return new Response($body, $status, [
+            'Content-Type' => 'application/json; charset=utf-8',
+            'Cache-Control' => 'no-store',
+        ] + $headers);
     }
 }

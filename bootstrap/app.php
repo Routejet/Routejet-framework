@@ -9,4 +9,5 @@ return new RouteJet\Application(
     dirname(__DIR__),
     debug: $config['debug'],
     middleware: $config['middleware'],
+    maxBodyBytes: $config['max_body_bytes'] ?? 1048576,
 );

@@ -7,6 +7,7 @@ A small API framework for PHP 8.2+ and PHP-FPM. No Composer installation or thir
 ```sh
 php tests/run.php
 php tests/middleware.php
+php tests/security.php
 php tests/http.php
 php -S 127.0.0.1:8000 -t public public/index.php
 ```
@@ -26,11 +27,12 @@ Edit the single root [`config.php`](config.php) file:
 ```php
 return [
     'debug' => false,
+    'max_body_bytes' => 1048576,
     'middleware' => [],
 ];
 ```
 
-Bootstrap loads this PHP array directly. `debug` controls exception messages in API responses; leave it `false` in production. `middleware` lists global middleware classes in execution order. Settings use native PHP values: booleans, numbers, strings, and arrays. Add project-specific keys to the same file as features need them. There is no `.env` loader, environment-variable override, or configuration cache command.
+Bootstrap loads this PHP array directly. `debug` controls exception messages in API responses; leave it `false` in production. `max_body_bytes` bounds request bodies (1 MiB by default); match the Nginx `client_max_body_size` limit when changing it. `middleware` lists global middleware classes in execution order. Settings use native PHP values: booleans, numbers, strings, and arrays. Add project-specific keys to the same file as features need them. There is no `.env` loader, environment-variable override, or configuration cache command.
 
 Keep the web-server document root pointed at `public/`. The configuration file stays outside that directory; only `public/index.php` is the application entry point. The supplied Nginx configuration already uses this layout. Keep actual credentials out of Git history and supply deployment-specific values in this file when deploying. When OPcache timestamp validation is disabled, reload or replace FPM workers after configuration changes.
 
@@ -45,9 +47,11 @@ $router->post('/users', static function (Request $request) {
 });
 ```
 
-Static routes take priority. Parameter routes are grouped by their full literal prefix before the first parameter and by segment count. Longer literal prefixes take priority; within a group, registration order resolves overlapping patterns. Identical parameter shapes for the same method are rejected. Parameters occupy entire nonempty segments. Paths are case sensitive; trailing slashes are significant. Matching uses the raw URL path and decodes parameters once after matching; an encoded slash therefore remains within its matched parameter. Static route declarations use unescaped paths; no Unicode normalization or canonical redirect is performed.
+Static routes take priority. Parameter routes are grouped by their full literal prefix before the first parameter and by segment count. Longer literal prefixes take priority; within a group, registration order resolves overlapping patterns. Identical parameter shapes for the same method are rejected. Parameters occupy entire nonempty segments. Paths are case sensitive; trailing slashes are significant. Request paths are percent-decoded exactly once **before** matching, so encoded aliases use the same route and middleware. Encoded separators, backslashes, dot segments, repeated slashes, control characters, invalid UTF-8, and malformed escapes are rejected with 400; paths over 8192 bytes return 414. Parameters are already decoded: never decode them a second time. Static route declarations use unescaped paths; no Unicode normalization or canonical redirect is performed.
 
 GET supplies a HEAD fallback; an explicit HEAD handler takes priority. Emission suppresses HEAD bodies, including errors. Known paths automatically support OPTIONS with an Allow header; this is not CORS support. An explicit OPTIONS route overrides the automatic response. Unknown paths return 404, unsupported methods on known paths return 405. Request JSON is parsed lazily and invalid or empty JSON returns 400 when requested. JSON scalars and null are accepted.
+
+JSON responses set their own content type. Raw `Response` bodies default to `text/plain`; set an explicit header when returning a different format. Response headers reject control characters, case-insensitive duplicates, and manual Content-Length/Transfer-Encoding. The server manages response framing. See [security behavior and deployment notes](docs/security.md) for details.
 
 ## Middleware
 

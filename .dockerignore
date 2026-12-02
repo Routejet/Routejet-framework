@@ -1,0 +1,7 @@
+# Only deployment files are needed by deploy/Dockerfile. Keep config/secrets,
+# source, Git history, and route caches out of the image build context.
+**
+!deploy/
+!deploy/Dockerfile
+!deploy/php.ini
+!deploy/fpm.conf

@@ -34,7 +34,7 @@ final class AddPoweredBy implements Middleware
 }
 ```
 
-This example is included in the repository and is optional. Responses are immutable: return a new response to change headers, status, or body. Preserve the other response values when changing only a header. Header names are case insensitive on the wire; use a consistent spelling when building header arrays to avoid duplicate names.
+This example is included in the repository and is optional. Responses are immutable: return a new response to change headers, status, or body. Preserve the other response values when changing only a header. Header names are case insensitive; duplicate names with different casing are rejected. Remove an existing header before replacing it under a different spelling. Content-Length and Transfer-Encoding are managed by the server and cannot be set in response arrays.
 
 Middleware must implement `RouteJet\Http\Middleware`, accept `(Request $request, Closure $next)`, and return a `Response`. Register concrete class names with no required constructor arguments. Instances, closures, aliases, automatic dependency injection, and middleware groups are intentionally excluded from this first version.
 
@@ -58,6 +58,7 @@ Edit the `middleware` list in the root `config.php`:
 ```php
 return [
     'debug' => false,
+    'max_body_bytes' => 1048576,
     'middleware' => [App\Http\Middleware\AddPoweredBy::class],
 ];
 ```
@@ -94,7 +95,7 @@ Later middleware and the handler are skipped, and later middleware objects are n
 
 ## Errors, HEAD, and OPTIONS
 
-- An `HttpException` becomes its configured status, JSON message, and headers. Unexpected exceptions are logged and become a generic 500 in production.
+- An `HttpException` becomes its configured status, JSON message, and headers. Production hides messages for 5xx exceptions. Unexpected exceptions are logged and become a generic 500 in production. Error responses use `Cache-Control: no-store` and a fixed JSON content type.
 - Route middleware and handler exceptions unwind the route pipeline, then become responses before returning to global middleware. Route middleware's code after `$next()` does not run when downstream code throws, unless the middleware catches that exception itself.
 - Exceptions from global middleware unwind the global pipeline and are rendered at the kernel boundary. Earlier global middleware does not receive that rendered error through `$next()`.
 - Global middleware starts after request capture. It does not wrap bootstrap failures or invalid-path errors raised during capture.

@@ -2,6 +2,7 @@
 
 - [Middleware: create, register, and test your own](middleware.md)
 - [Configuration: the single project config.php](../README.md#configuration)
+- [Security behavior and deployment notes](security.md)
 - [Project setup, routing, deployment, and benchmarks](../README.md)
 
 ## Write your own documentation

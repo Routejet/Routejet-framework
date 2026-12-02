@@ -15,6 +15,7 @@ final class Application
         private readonly string $basePath,
         private readonly bool $debug = false,
         private readonly array $middleware = [],
+        private readonly int $maxBodyBytes = 1048576,
     ) {}
 
     public function kernel(): Kernel
@@ -34,14 +35,14 @@ final class Application
     {
         try {
             $kernel = $this->kernel();
-            $response = $kernel->handle(Request::capture());
+            $response = $kernel->handle(Request::capture($this->maxBodyBytes));
         } catch (\Throwable $exception) {
             // Bootstrap failures must also produce a safe API response.
             if (isset($kernel)) {
                 $response = $kernel->error($exception);
             } else {
                 error_log((string) $exception);
-                $response = Response::json(['error' => 'Internal Server Error'], 500);
+                $response = Response::json(['error' => 'Internal Server Error'], 500, ['Cache-Control' => 'no-store']);
             }
         }
         $response->emit(($_SERVER['REQUEST_METHOD'] ?? '') === 'HEAD');

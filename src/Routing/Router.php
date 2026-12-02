@@ -31,7 +31,8 @@ final class Router
             && $handler[0] !== '' && $handler[1] !== '')) {
             throw new \InvalidArgumentException('Use a closure or [Controller::class, method].');
         }
-        if ($path === '' || $path[0] !== '/' || preg_match('/[\s?#%\x00-\x1f\x7f]/', $path)) {
+        if ($path === '' || $path[0] !== '/' || strlen($path) > 8192 || str_contains($path, '\\')
+            || str_contains($path, '//') || preg_match('/[\s?#%\x00-\x1f\x7f]|(?:^|\/)\.{1,2}(?:\/|$)/', $path)) {
             throw new \InvalidArgumentException('Routes must use an absolute, unescaped path without query strings.');
         }
         if ($middleware !== []) {
@@ -122,7 +123,7 @@ final class Router
             foreach ($this->dynamic[$method][$key][$count] ?? [] as [$pattern, $handler, $middleware]) {
                 if (preg_match($pattern, $path, $matches) === 1) {
                     array_shift($matches);
-                    return [$handler, array_map('rawurldecode', $matches), $middleware];
+                    return [$handler, $matches, $middleware];
                 }
             }
             $offset = $offset === 0 ? false : strrpos(substr($path, 0, $offset), '/');
