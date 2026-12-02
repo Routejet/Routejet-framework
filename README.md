@@ -19,6 +19,21 @@ curl http://127.0.0.1:8000/users/42
 curl -X POST http://127.0.0.1:8000/echo -H 'Content-Type: application/json' -d '{"hello":"world"}'
 ```
 
+## Configuration
+
+Edit the single root [`config.php`](config.php) file:
+
+```php
+return [
+    'debug' => false,
+    'middleware' => [],
+];
+```
+
+Bootstrap loads this PHP array directly. `debug` controls exception messages in API responses; leave it `false` in production. `middleware` lists global middleware classes in execution order. Settings use native PHP values: booleans, numbers, strings, and arrays. Add project-specific keys to the same file as features need them. There is no `.env` loader, environment-variable override, or configuration cache command.
+
+Keep the web-server document root pointed at `public/`. The configuration file stays outside that directory; only `public/index.php` is the application entry point. The supplied Nginx configuration already uses this layout. Keep actual credentials out of Git history and supply deployment-specific values in this file when deploying. When OPcache timestamp validation is disabled, reload or replace FPM workers after configuration changes.
+
 ## Routes and handlers
 
 Register routes in `routes/api.php`. All handlers receive the request first, followed by decoded path parameters in declaration order. Parameters are strings; validate and convert identifiers inside handlers. Controllers are constructed without arguments. Returned values become JSON; return a `Response` for custom status and headers.
@@ -46,7 +61,7 @@ $router->get('/health', [HealthController::class, 'show'], [
 ]);
 ```
 
-Register global middleware with the `middleware` argument in `bootstrap/app.php`. Lists run in registration order before the handler and unwind in reverse order afterward. Empty lists bypass the pipeline. Middleware classes are constructed without arguments only when reached.
+Register global middleware in the `middleware` list in `config.php`. Lists run in registration order before the handler and unwind in reverse order afterward. Empty lists bypass the pipeline. Middleware classes are constructed without arguments only when reached.
 
 Read [how to create your own middleware](docs/middleware.md) for complete examples, ordering, short-circuits, errors, and testing. See the [documentation index and writing guide](docs/README.md) to add your own project documentation.
 
@@ -74,7 +89,7 @@ The sample stack runs Nginx and PHP-FPM with four static workers and OPcache. It
 
 Treat the pool and memory settings as initial benchmark values. Measure active-worker private memory (or PSS accounting for shared OPcache), reserve memory for the OS, Nginx, and shared segments, then choose a worker limit within that budget. Increase concurrency while monitoring CPU, FPM queueing, downstream connections, latency, and errors. `memory_limit` is not worker RSS. Static pools keep workers ready but consume idle memory; dynamic pools may suit variable traffic better.
 
-For immutable production deployments set `opcache.validate_timestamps=0` and reload/replace FPM workers after publishing code and route cache. Keep timestamp validation enabled in development. Size OPcache against the actual application. Debug output is disabled by default; unexpected exceptions are logged and clients receive a generic 500. `APP_DEBUG=1` enables exception messages for development, including under the built-in server; the example FPM pool forces it off. TLS, authentication, CORS, rate limiting, and database integration are outside the current scope. Remove the Nginx `/__baseline` location before production.
+For immutable production deployments set `opcache.validate_timestamps=0` and reload/replace FPM workers after publishing code, configuration, and route cache. Keep timestamp validation enabled in development. Size OPcache against the actual application. Debug output is disabled by default; unexpected exceptions are logged and clients receive a generic 500. Set `'debug' => true` in `config.php` to enable exception messages during development, and keep it `false` in production. TLS, authentication, CORS, rate limiting, and database integration are outside the current scope. Remove the Nginx `/__baseline` location before production.
 
 ## Performance verification
 

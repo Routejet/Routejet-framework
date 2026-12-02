@@ -53,14 +53,13 @@ The same optional argument works with `head`, `post`, `put`, `patch`, `delete`, 
 
 ## Register global middleware
 
-Edit `bootstrap/app.php`:
+Edit the `middleware` list in the root `config.php`:
 
 ```php
-return new RouteJet\Application(
-    dirname(__DIR__),
-    debug: getenv('APP_DEBUG') === '1',
-    middleware: [App\Http\Middleware\AddPoweredBy::class],
-);
+return [
+    'debug' => false,
+    'middleware' => [App\Http\Middleware\AddPoweredBy::class],
+];
 ```
 
 Global middleware runs before route matching and wraps the response, including rendered routing errors. Route middleware runs only after a handler is matched. Register a middleware globally or on a route as appropriate; registering it in both places executes it twice.
@@ -104,7 +103,7 @@ Later middleware and the handler are skipped, and later middleware objects are n
 
 ## Route caching and PHP-FPM
 
-Route middleware class names are included in the compiled route table. Global middleware remains in the application bootstrap. After changing route registrations or their middleware lists, rebuild:
+Route middleware class names are included in the compiled route table. Global middleware is loaded from `config.php` and does not require a route-cache rebuild. After changing route registrations or their middleware lists, rebuild:
 
 ```sh
 php bin/routejet routes:cache

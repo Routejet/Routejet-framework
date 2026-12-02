@@ -1,6 +1,7 @@
 # RouteJet documentation
 
 - [Middleware: create, register, and test your own](middleware.md)
+- [Configuration: the single project config.php](../README.md#configuration)
 - [Project setup, routing, deployment, and benchmarks](../README.md)
 
 ## Write your own documentation

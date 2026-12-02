@@ -95,6 +95,8 @@ try {
     checkHttp($status === 404, 'Trailing-slash policy failed.');
     [$status] = sendHttp('GET', '/autoload.php');
     checkHttp($status === 404, 'Internal files must not be served.');
+    [$status, $body] = sendHttp('GET', '/config.php');
+    checkHttp($status === 404 && $body === '{"error":"Not Found"}', 'Root configuration must not be served.');
     echo "Passed {$checks} HTTP checks (" . (is_file($base . '/var/cache/routes.php') ? 'cached' : 'uncached') . ").\n";
 } finally {
     proc_terminate($process);
