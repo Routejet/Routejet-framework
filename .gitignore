@@ -1,3 +1,5 @@
 /var/cache/*
 !/var/cache/.gitkeep
 /benchmarks/results/
+/var/database/*
+!/var/database/.gitkeep

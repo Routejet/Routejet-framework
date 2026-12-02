@@ -55,6 +55,8 @@ The same optional argument works with `head`, `post`, `put`, `patch`, `delete`, 
 
 Edit the `middleware` list in the root `config.php`:
 
+Keep the other configuration entries, including `database`, when editing this list.
+
 ```php
 return [
     'debug' => false,

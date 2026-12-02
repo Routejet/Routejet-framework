@@ -27,11 +27,15 @@ The public entry point disables PHP diagnostic display before loading bootstrap/
 - The web-server document root must be `public/`, not the repository root. Configuration and source remain outside it.
 - The Nginx example blocks dot-file paths and clears the FastCGI HTTP_PROXY parameter so a client Proxy header cannot become a proxy environment setting.
 - The PHP service has no published host port in Compose. The example HTTP port binds to localhost.
-- Application mounts are read-only. Route caches are trusted executable PHP and must be writable only by deployment tooling.
+- Application source/configuration mounts are read-only. SQLite has a separate writable volume accessible to PHP. Route caches are trusted executable PHP and must be writable only by deployment tooling.
 - Docker's build context is limited to the three deployment files the image needs, excluding project configuration, caches, and Git history.
 - Keep `debug` false in production, supply real configuration secrets during deployment, and keep them out of commits. Configuration stays in the single root `config.php`.
 
 The sample `/__baseline` Nginx location exists only for performance testing; remove it from production deployments. These changes do not add authentication or authorization to endpoints.
+
+## Database queries
+
+The PDO builder uses bound values, validated/quoted simple identifiers, and allowlisted operators and sort directions. MySQL uses native prepares and disables multi-statements. Model writes enforce an explicit fillable list; reads hide conventional credential fields by default. Model ID helpers validate numeric IDs to avoid MySQL coercion; general filters still require application input validation. Updates/deletes require an explicit filter, which does not replace authorization. Raw PDO/SQL methods are trusted developer APIs: never interpolate request data into SQL. See [models and databases](models.md) for the complete boundaries and connection configuration.
 
 ## Verification
 
