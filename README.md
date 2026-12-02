@@ -8,6 +8,7 @@ A small API framework for PHP 8.2+ and PHP-FPM. No Composer installation or thir
 php tests/run.php
 php tests/middleware.php
 php tests/security.php
+php tests/database.php
 php tests/http.php
 php -S 127.0.0.1:8000 -t public public/index.php
 ```
@@ -29,6 +30,10 @@ return [
     'debug' => false,
     'max_body_bytes' => 1048576,
     'middleware' => [],
+    'database' => [
+        'driver' => 'sqlite',
+        'sqlite' => ['path' => __DIR__ . '/var/database/routejet.sqlite'],
+    ],
 ];
 ```
 
@@ -69,6 +74,19 @@ Register global middleware in the `middleware` list in `config.php`. Lists run i
 
 Read [how to create your own middleware](docs/middleware.md) for complete examples, ordering, short-circuits, errors, and testing. See the [documentation index and writing guide](docs/README.md) to add your own project documentation.
 
+## Models and databases
+
+Configure SQLite or MySQL in `config.php`. Connections are lazy and use PDO; enable `pdo_sqlite` or `pdo_mysql` for the selected driver. The included `App\Models\User` declares its table and writable fields:
+
+```php
+$users = new App\Models\User();
+$id = $users->create(['name' => 'Ada', 'email' => 'ada@example.test']);
+$user = $users->find($id);
+$page = $users->query()->select('id', 'name')->orderBy('id')->limit(25)->get();
+```
+
+Create the schema before using a model. Values use bound parameters, identifiers and operators are restricted, model writes enforce a fillable list, and updates/deletes require a filter. Results are arrays; use cursors for incremental reads. See [models and databases](docs/models.md) for schema examples, security boundaries, transactions, configuration, and tests.
+
 ## Production route cache
 
 ```sh
@@ -89,11 +107,11 @@ curl http://127.0.0.1:8080/health
 docker compose down
 ```
 
-The sample stack runs Nginx and PHP-FPM with four static workers and OPcache. It exposes only a localhost HTTP port. The framework has zero external PHP runtime dependencies; Docker/Nginx are deployment tools. Native Windows PHP CLI can run the tests; use Linux containers or a Linux environment for FPM validation.
+The sample stack runs Nginx and PHP-FPM with four static workers and OPcache, PDO SQLite, and PDO MySQL. It exposes only a localhost HTTP port. PHP has a writable named volume for SQLite data; source/configuration remains read-only. The framework has no third-party PHP package dependencies; Docker/Nginx are deployment tools. Native Windows PHP CLI can run the tests; use Linux containers or a Linux environment for FPM validation.
 
 Treat the pool and memory settings as initial benchmark values. Measure active-worker private memory (or PSS accounting for shared OPcache), reserve memory for the OS, Nginx, and shared segments, then choose a worker limit within that budget. Increase concurrency while monitoring CPU, FPM queueing, downstream connections, latency, and errors. `memory_limit` is not worker RSS. Static pools keep workers ready but consume idle memory; dynamic pools may suit variable traffic better.
 
-For immutable production deployments set `opcache.validate_timestamps=0` and reload/replace FPM workers after publishing code, configuration, and route cache. Keep timestamp validation enabled in development. Size OPcache against the actual application. Debug output is disabled by default; unexpected exceptions are logged and clients receive a generic 500. Set `'debug' => true` in `config.php` to enable exception messages during development, and keep it `false` in production. TLS, authentication, CORS, rate limiting, and database integration are outside the current scope. Remove the Nginx `/__baseline` location before production.
+For immutable production deployments set `opcache.validate_timestamps=0` and reload/replace FPM workers after publishing code, configuration, and route cache. Keep timestamp validation enabled in development. Size OPcache against the actual application. Debug output is disabled by default; unexpected exceptions are logged and clients receive a generic 500. Set `'debug' => true` in `config.php` to enable exception messages during development, and keep it `false` in production. TLS termination, authentication, CORS, and rate limiting are outside the current scope. Remove the Nginx `/__baseline` location before production.
 
 ## Performance verification
 
