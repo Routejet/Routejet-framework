@@ -6,6 +6,7 @@ A small API framework for PHP 8.2+ and PHP-FPM. No Composer installation or thir
 
 ```sh
 php tests/run.php
+php tests/middleware.php
 php tests/http.php
 php -S 127.0.0.1:8000 -t public public/index.php
 ```
@@ -33,6 +34,22 @@ Static routes take priority. Parameter routes are grouped by their full literal 
 
 GET supplies a HEAD fallback; an explicit HEAD handler takes priority. Emission suppresses HEAD bodies, including errors. Known paths automatically support OPTIONS with an Allow header; this is not CORS support. An explicit OPTIONS route overrides the automatic response. Unknown paths return 404, unsupported methods on known paths return 405. Request JSON is parsed lazily and invalid or empty JSON returns 400 when requested. JSON scalars and null are accepted.
 
+## Middleware
+
+Implement `RouteJet\Http\Middleware` with `handle(Request $request, Closure $next): Response`. Call `$next($request)` to continue, or return a response to stop the request.
+
+Attach middleware as the optional third route argument:
+
+```php
+$router->get('/health', [HealthController::class, 'show'], [
+    App\Http\Middleware\AddPoweredBy::class,
+]);
+```
+
+Register global middleware with the `middleware` argument in `bootstrap/app.php`. Lists run in registration order before the handler and unwind in reverse order afterward. Empty lists bypass the pipeline. Middleware classes are constructed without arguments only when reached.
+
+Read [how to create your own middleware](docs/middleware.md) for complete examples, ordering, short-circuits, errors, and testing. See the [documentation index and writing guide](docs/README.md) to add your own project documentation.
+
 ## Production route cache
 
 ```sh
@@ -40,7 +57,7 @@ php bin/routejet routes:cache
 php bin/routejet routes:clear
 ```
 
-Build the cache during deployment, before accepting traffic. Cached tables skip route registration and pattern construction on requests. Cache publication uses a temporary file and rename. Cached routes must use controller handlers: closures are rejected. Rebuild after route changes; source changes are not checked when a cache exists. The cache is trusted executable PHP: deploy it as read-only application code, never from request input. Only deployment tooling needs write access to `var/cache`.
+Build the cache during deployment, before accepting traffic. Cached tables skip route registration and pattern construction on requests. Cache publication uses a temporary file and rename. Cached routes must use controller handlers: closures are rejected. Route middleware class names are cached too. Rebuild after route or middleware-list changes; source changes are not checked when a cache exists. Middleware support requires cache format version 2: rebuild older caches before deployment. The cache is trusted executable PHP: deploy it as read-only application code, never from request input. Only deployment tooling needs write access to `var/cache`.
 
 ## PHP-FPM
 
@@ -57,7 +74,7 @@ The sample stack runs Nginx and PHP-FPM with four static workers and OPcache. It
 
 Treat the pool and memory settings as initial benchmark values. Measure active-worker private memory (or PSS accounting for shared OPcache), reserve memory for the OS, Nginx, and shared segments, then choose a worker limit within that budget. Increase concurrency while monitoring CPU, FPM queueing, downstream connections, latency, and errors. `memory_limit` is not worker RSS. Static pools keep workers ready but consume idle memory; dynamic pools may suit variable traffic better.
 
-For immutable production deployments set `opcache.validate_timestamps=0` and reload/replace FPM workers after publishing code and route cache. Keep timestamp validation enabled in development. Size OPcache against the actual application. Debug output is disabled by default; unexpected exceptions are logged and clients receive a generic 500. `APP_DEBUG=1` enables exception messages for development, including under the built-in server; the example FPM pool forces it off. TLS, authentication, CORS, rate limiting, middleware, and database integration are outside this first milestone. Remove the Nginx `/__baseline` location before production.
+For immutable production deployments set `opcache.validate_timestamps=0` and reload/replace FPM workers after publishing code and route cache. Keep timestamp validation enabled in development. Size OPcache against the actual application. Debug output is disabled by default; unexpected exceptions are logged and clients receive a generic 500. `APP_DEBUG=1` enables exception messages for development, including under the built-in server; the example FPM pool forces it off. TLS, authentication, CORS, rate limiting, and database integration are outside the current scope. Remove the Nginx `/__baseline` location before production.
 
 ## Performance verification
 

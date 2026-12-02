@@ -4,22 +4,24 @@ declare(strict_types=1);
 namespace RouteJet\Routing;
 
 use RouteJet\Http\HttpException;
+use RouteJet\Http\Pipeline;
 
 final class Router
 {
     private const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
     private array $static = [];
+    private array $staticMiddleware = [];
     private array $dynamic = [];
 
-    public function get(string $path, mixed $handler): self { return $this->add('GET', $path, $handler); }
-    public function head(string $path, mixed $handler): self { return $this->add('HEAD', $path, $handler); }
-    public function post(string $path, mixed $handler): self { return $this->add('POST', $path, $handler); }
-    public function put(string $path, mixed $handler): self { return $this->add('PUT', $path, $handler); }
-    public function patch(string $path, mixed $handler): self { return $this->add('PATCH', $path, $handler); }
-    public function delete(string $path, mixed $handler): self { return $this->add('DELETE', $path, $handler); }
-    public function options(string $path, mixed $handler): self { return $this->add('OPTIONS', $path, $handler); }
+    public function get(string $path, mixed $handler, array $middleware = []): self { return $this->add('GET', $path, $handler, $middleware); }
+    public function head(string $path, mixed $handler, array $middleware = []): self { return $this->add('HEAD', $path, $handler, $middleware); }
+    public function post(string $path, mixed $handler, array $middleware = []): self { return $this->add('POST', $path, $handler, $middleware); }
+    public function put(string $path, mixed $handler, array $middleware = []): self { return $this->add('PUT', $path, $handler, $middleware); }
+    public function patch(string $path, mixed $handler, array $middleware = []): self { return $this->add('PATCH', $path, $handler, $middleware); }
+    public function delete(string $path, mixed $handler, array $middleware = []): self { return $this->add('DELETE', $path, $handler, $middleware); }
+    public function options(string $path, mixed $handler, array $middleware = []): self { return $this->add('OPTIONS', $path, $handler, $middleware); }
 
-    public function add(string $method, string $path, mixed $handler): self
+    public function add(string $method, string $path, mixed $handler, array $middleware = []): self
     {
         if (!in_array($method, self::METHODS, true)) {
             throw new \InvalidArgumentException('Unsupported route method: ' . $method);
@@ -32,12 +34,18 @@ final class Router
         if ($path === '' || $path[0] !== '/' || preg_match('/[\s?#%\x00-\x1f\x7f]/', $path)) {
             throw new \InvalidArgumentException('Routes must use an absolute, unescaped path without query strings.');
         }
+        if ($middleware !== []) {
+            Pipeline::validate($middleware);
+        }
 
         if (!str_contains($path, '{') && !str_contains($path, '}')) {
             if (isset($this->static[$method][$path])) {
                 throw new \InvalidArgumentException('Duplicate route: ' . $method . ' ' . $path);
             }
             $this->static[$method][$path] = $handler;
+            if ($middleware !== []) {
+                $this->staticMiddleware[$method][$path] = $middleware;
+            }
             return $this;
         }
 
@@ -66,11 +74,11 @@ final class Router
                 throw new \InvalidArgumentException('Ambiguous route: ' . $method . ' ' . $path);
             }
         }
-        $this->dynamic[$method][$bucket][$count][] = [$pattern, $handler];
+        $this->dynamic[$method][$bucket][$count][] = [$pattern, $handler, $middleware];
         return $this;
     }
 
-    /** @return array{0: mixed, 1: list<string>} */
+    /** @return array{0: mixed, 1: list<string>, 2: list<class-string<\RouteJet\Http\Middleware>>} */
     public function match(string $method, string $path): array
     {
         $match = $this->find($method, $path);
@@ -100,7 +108,7 @@ final class Router
     private function find(string $method, string $path): ?array
     {
         if (isset($this->static[$method][$path])) {
-            return [$this->static[$method][$path], []];
+            return [$this->static[$method][$path], [], $this->staticMiddleware[$method][$path] ?? []];
         }
         if (!isset($this->dynamic[$method])) {
             return null;
@@ -111,10 +119,10 @@ final class Router
         $offset = strrpos($path, '/');
         while ($offset !== false) {
             $key = substr($path, 0, $offset + 1);
-            foreach ($this->dynamic[$method][$key][$count] ?? [] as [$pattern, $handler]) {
+            foreach ($this->dynamic[$method][$key][$count] ?? [] as [$pattern, $handler, $middleware]) {
                 if (preg_match($pattern, $path, $matches) === 1) {
                     array_shift($matches);
-                    return [$handler, array_map('rawurldecode', $matches)];
+                    return [$handler, array_map('rawurldecode', $matches), $middleware];
                 }
             }
             $offset = $offset === 0 ? false : strrpos(substr($path, 0, $offset), '/');
@@ -138,16 +146,18 @@ final class Router
                 }
             }
         }
-        return ['version' => 1, 'static' => $this->static, 'dynamic' => $this->dynamic];
+        return ['version' => 2, 'static' => $this->static, 'staticMiddleware' => $this->staticMiddleware, 'dynamic' => $this->dynamic];
     }
 
     public static function fromCompiled(array $table): self
     {
-        if (($table['version'] ?? null) !== 1 || !is_array($table['static'] ?? null) || !is_array($table['dynamic'] ?? null)) {
+        if (($table['version'] ?? null) !== 2 || !is_array($table['static'] ?? null)
+            || !is_array($table['staticMiddleware'] ?? null) || !is_array($table['dynamic'] ?? null)) {
             throw new \RuntimeException('Invalid route cache. Rebuild it with php bin/routejet routes:cache.');
         }
         $router = new self();
         $router->static = $table['static'];
+        $router->staticMiddleware = $table['staticMiddleware'];
         $router->dynamic = $table['dynamic'];
         return $router;
     }

@@ -10,7 +10,12 @@ use RouteJet\Routing\Router;
 
 final class Application
 {
-    public function __construct(private readonly string $basePath, private readonly bool $debug = false) {}
+    /** @param list<class-string<\RouteJet\Http\Middleware>> $middleware */
+    public function __construct(
+        private readonly string $basePath,
+        private readonly bool $debug = false,
+        private readonly array $middleware = [],
+    ) {}
 
     public function kernel(): Kernel
     {
@@ -22,7 +27,7 @@ final class Application
             $register = require $this->basePath . '/routes/api.php';
             $register($router);
         }
-        return new Kernel($router, $this->debug);
+        return new Kernel($router, $this->debug, $this->middleware);
     }
 
     public function run(): void
