@@ -6,6 +6,7 @@ require dirname(__DIR__) . '/autoload.php';
 use RouteJet\Auth\Auth;
 use RouteJet\Auth\InvalidTokenException;
 use RouteJet\Auth\Jwt;
+use RouteJet\Auth\LoginThrottle;
 use RouteJet\Auth\PasswordHasher;
 use RouteJet\Auth\RefreshTokens;
 use RouteJet\Auth\Users;
@@ -271,6 +272,46 @@ check($connection->table('refresh_tokens')->count() === $before, 'revoke of an u
 $logoutToken = $refreshTokens->issue($adaId);
 $refreshTokens->revoke($logoutToken);
 expectUnauthenticated(fn () => $refreshTokens->rotate($logoutToken), 'a logged-out token cannot rotate');
+Auth::useClock(null);
+
+// Login throttle.
+Auth::configure(['enabled' => true, 'secret' => $secret], false, $connection);
+$throttleNow = 2_000_000;
+Auth::useClock(function () use (&$throttleNow) { return $throttleNow; });
+$throttle = new LoginThrottle($connection);
+for ($i = 0; $i < 4; $i++) {
+    $throttle->fail('a@x.test', '1.1.1.1');
+}
+check($throttle->retryAfter('a@x.test', '1.1.1.1') === null, '4 failures do not block');
+$throttle->fail('A@x.test', '1.1.1.1');
+check($throttle->retryAfter('a@x.test', '1.1.1.1') === 900, '5th failure blocks for the full window');
+$throttleNow += 100;
+check($throttle->retryAfter('a@x.test', '1.1.1.1') === 800, 'retryAfter counts down');
+$throttleNow -= 100;
+check($throttle->retryAfter('a@x.test', '2.2.2.2') === null, 'same email from another IP is allowed');
+check($throttle->retryAfter('b@x.test', '1.1.1.1') === null, 'another email from the same IP is allowed');
+for ($i = 0; $i < 14; $i++) {
+    $throttle->fail("u{$i}@x.test", '1.1.1.1');
+}
+check($throttle->retryAfter('zz@x.test', '1.1.1.1') === null, '19 failures from the IP do not block it');
+$throttle->fail('last@x.test', '1.1.1.1');
+check($throttle->retryAfter('zz@x.test', '1.1.1.1') === 900, '20 failures from the IP block it');
+$throttle->clear('a@x.test', '1.1.1.1');
+check($throttle->retryAfter('a@x.test', '1.1.1.1') === 900, 'clear does not reset the per-IP counter');
+check($connection->table('auth_attempts')->where('key_hash', hash('sha256', 'e|a@x.test|1.1.1.1'))->first() === null, 'clear deletes the email+IP row');
+foreach ($connection->table('auth_attempts')->get() as $row) {
+    check(strlen($row['key_hash']) === 64 && !str_contains($row['key_hash'], 'x.test') && !str_contains($row['key_hash'], '1.1.1.1'), 'rows hold only hashes');
+}
+$throttleNow += 900;
+check($throttle->retryAfter('a@x.test', '1.1.1.1') === null && $throttle->retryAfter('zz@x.test', '1.1.1.1') === null, 'blocks end after the window');
+$throttle->fail('a@x.test', '1.1.1.1');
+check((int) $connection->table('auth_attempts')->where('key_hash', hash('sha256', 'e|a@x.test|1.1.1.1'))->first()['attempts'] === 1, 'an expired window restarts the counter');
+// Cleanup of rows older than 2 windows.
+$connection->table('auth_attempts')->insert(['key_hash' => str_repeat('0', 64), 'attempts' => 1, 'window_start' => $throttleNow - 1801]);
+$connection->table('auth_attempts')->insert(['key_hash' => str_repeat('1', 64), 'attempts' => 1, 'window_start' => $throttleNow - 1800]);
+$throttle->fail('c@x.test', '3.3.3.3');
+check($connection->table('auth_attempts')->where('key_hash', str_repeat('0', 64))->first() === null, 'rows older than 2 windows are deleted');
+check($connection->table('auth_attempts')->where('key_hash', str_repeat('1', 64))->first() !== null, 'rows exactly 2 windows old are kept');
 Auth::useClock(null);
 
 echo "Passed {$checks} auth checks.\n";
