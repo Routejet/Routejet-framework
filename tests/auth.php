@@ -7,7 +7,10 @@ use RouteJet\Auth\Auth;
 use RouteJet\Auth\InvalidTokenException;
 use RouteJet\Auth\Jwt;
 use RouteJet\Http\HttpException;
+use RouteJet\Http\Kernel;
+use RouteJet\Http\Middleware\Authenticate;
 use RouteJet\Http\Request;
+use RouteJet\Routing\Router;
 
 $checks = 0;
 function check(bool $condition, string $message): void
@@ -137,5 +140,26 @@ check(Jwt::decode(Jwt::encode(['a' => 1], $secret), $secret) === ['a' => 1], 'Jw
 
 Auth::reset();
 check(Auth::config('issuer') === 'routejet' && abs(Auth::now() - time()) <= 1, 'reset reloads config.php lazily and the real clock');
+
+$router = (new Router())->get('/private', fn (Request $request) => ['id' => Auth::id($request)], [Authenticate::class]);
+$kernel = new Kernel($router);
+$secretKey = str_repeat('k', 32);
+
+Auth::configure(['enabled' => true, 'secret' => $secretKey]);
+$accessToken = Auth::issueAccessToken(7)['access_token'];
+$response = $kernel->handle(new Request('GET', '/private', server: ['HTTP_AUTHORIZATION' => 'Bearer ' . $accessToken]));
+check($response->status === 200 && $response->body === '{"id":7}', 'middleware passes a valid token through');
+$response = $kernel->handle(new Request('GET', '/private'));
+check($response->status === 401 && $response->body === '{"error":"Unauthenticated"}'
+    && ($response->headers['WWW-Authenticate'] ?? null) === 'Bearer', 'middleware rejects a missing token with 401');
+
+Auth::configure(['enabled' => false], true);
+$response = $kernel->handle(new Request('GET', '/private'));
+check($response->status === 200 && $response->body === '{"id":null}', 'disabled with debug passes through');
+
+Auth::configure(['enabled' => false], false);
+$response = $kernel->handle(new Request('GET', '/private'));
+check($response->status === 503 && $response->body === '{"error":"Authentication is disabled"}'
+    && ($response->headers['Cache-Control'] ?? null) === 'no-store', 'disabled without debug refuses with 503');
 
 echo "Passed {$checks} auth checks.\n";
