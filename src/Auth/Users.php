@@ -42,6 +42,13 @@ final class Users
         ]);
     }
 
+    /** Sets a new hash and revokes every refresh token of the user; issued access tokens stay valid until they expire. */
+    public function resetPassword(int $id, #[\SensitiveParameter] string $hash, RefreshTokens $tokens): void
+    {
+        $this->setPasswordHash($id, $hash);
+        $tokens->revokeAll($id);
+    }
+
     public function public(array $row): array
     {
         unset($row['password_hash']);

@@ -25,7 +25,7 @@ return new class extends Migration {
             $table->id();
             $table->string('key_hash', 64)->unique();
             $table->integer('attempts');
-            $table->bigInteger('window_start');
+            $table->bigInteger('window_start')->index();
         });
     }
 

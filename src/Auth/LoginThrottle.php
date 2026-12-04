@@ -79,11 +79,27 @@ class LoginThrottle
 
     private static function emailKey(string $email, string $ip): string
     {
-        return hash('sha256', 'e|' . strtolower($email) . '|' . $ip);
+        return hash('sha256', 'e|' . strtolower($email) . '|' . self::bucket($ip));
     }
 
     private static function ipKey(string $ip): string
     {
-        return hash('sha256', 'i|' . $ip);
+        return hash('sha256', 'i|' . self::bucket($ip));
+    }
+
+    /**
+     * IPv6 keys on the /64 (one host can rotate through a whole /64); IPv4-mapped IPv6 keys as the IPv4 address;
+     * IPv4 keys on the full address; anything unparsable is used as given.
+     */
+    private static function bucket(string $ip): string
+    {
+        $packed = inet_pton($ip);
+        if ($packed === false || strlen($packed) !== 16) {
+            return $ip;
+        }
+        if (str_starts_with($packed, str_repeat("\0", 10) . "\xff\xff")) {
+            return (string) inet_ntop(substr($packed, 12));
+        }
+        return inet_ntop(substr($packed, 0, 8) . str_repeat("\0", 8)) . '/64';
     }
 }

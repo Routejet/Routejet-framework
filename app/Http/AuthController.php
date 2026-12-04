@@ -73,6 +73,8 @@ final class AuthController
             $throttle->fail($input['email'], $ip);
             return Response::json(['error' => 'Invalid credentials'], 401, self::NO_STORE);
         }
+        // Fail on a bad secret before the counters are cleared or the hash is rewritten: no reset, no password oracle.
+        Auth::secret();
         $throttle->clear($input['email'], $ip);
         $id = (int) $user['id'];
         if (PasswordHasher::needsRehash($hash)) {

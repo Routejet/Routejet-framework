@@ -14,11 +14,11 @@ final class PasswordHasher
     /** Same purpose as DUMMY_HASH, with the default Argon2id cost so the timing matches real hashes. */
     private const DUMMY_ARGON2ID_HASH = '$argon2id$v=19$m=65536,t=4,p=1$MEN6V1hZLzZCQ0RQZWNZaA$0Adj3e9uyrMbd6uUGNtAyak11ld/ctaH+p/wlUeMXsE';
 
-    /** Returns an error message, or null when the password is acceptable. */
+    /** Returns an error message, or null when the password is acceptable. NUL bytes are refused: bcrypt throws on them. */
     public static function validate(#[\SensitiveParameter] mixed $password): ?string
     {
         if (!is_string($password) || strlen($password) < 8 || strlen($password) > 72
-            || preg_match('//u', $password) !== 1) {
+            || str_contains($password, "\0") || preg_match('//u', $password) !== 1) {
             return self::MESSAGE;
         }
         return null;

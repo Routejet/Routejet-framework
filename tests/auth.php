@@ -174,12 +174,19 @@ $connection = Database::connection();
 $schema = new Schema($connection);
 (require dirname(__DIR__) . '/database/migrations/2026_12_02_000001_create_users_table.php')->up($schema);
 (require dirname(__DIR__) . '/database/migrations/2026_12_04_000001_add_auth_tables.php')->up($schema);
+$indexedColumns = [];
+foreach ($connection->pdo()->query("PRAGMA index_list('auth_attempts')")->fetchAll(PDO::FETCH_ASSOC) as $index) {
+    foreach ($connection->pdo()->query("PRAGMA index_info('" . $index['name'] . "')")->fetchAll(PDO::FETCH_ASSOC) as $column) {
+        $indexedColumns[] = $column['name'];
+    }
+}
+check(in_array('window_start', $indexedColumns, true), 'auth_attempts.window_start is indexed for the cleanup query');
 $clockNow = 1_800_000_000;
 Auth::configure(['enabled' => true, 'secret' => str_repeat('k', 32)], false, $connection);
 Auth::useClock(static function () use (&$clockNow): int { return $clockNow; });
 
 $message = 'Password must be 8 to 72 bytes of valid UTF-8.';
-foreach (['short', str_repeat('a', 73), "\xff" . str_repeat('a', 9), 12345678, ['x']] as $badPassword) {
+foreach (['short', str_repeat('a', 73), "\xff" . str_repeat('a', 9), "abcdefgh\0", 12345678, ['x']] as $badPassword) {
     check(PasswordHasher::validate($badPassword) === $message, 'invalid password must be rejected: ' . var_export($badPassword, true));
 }
 check(PasswordHasher::validate(str_repeat('a', 72)) === null, '72-byte password is valid');
@@ -272,6 +279,16 @@ check($connection->table('refresh_tokens')->count() === $before, 'revoke of an u
 $logoutToken = $refreshTokens->issue($adaId);
 $refreshTokens->revoke($logoutToken);
 expectUnauthenticated(fn () => $refreshTokens->rotate($logoutToken), 'a logged-out token cannot rotate');
+
+// resetPassword (used by auth:set-password) signs out every session of that user only.
+$eveId = $users->create('Eve', 'eve@example.com', $passwordHash);
+$eveTokens = [$refreshTokens->issue($eveId), $refreshTokens->issue($eveId)];
+$adaKept = $refreshTokens->issue($adaId);
+$users->resetPassword($eveId, 'reset-hash', $refreshTokens);
+check($users->findByEmail('eve@example.com')['password_hash'] === 'reset-hash', 'resetPassword stores the hash');
+check($connection->table('refresh_tokens')->where('user_id', $eveId)->where('revoked_at', null)->count() === 0, 'resetPassword revokes every refresh token of the user');
+expectUnauthenticated(fn () => $refreshTokens->rotate($eveTokens[1]), 'a token from before the reset cannot rotate');
+check($connection->table('refresh_tokens')->where('token_hash', hash('sha256', $adaKept))->first()['revoked_at'] === null, 'resetPassword leaves other users\' tokens alone');
 Auth::useClock(null);
 
 // Login throttle.
@@ -312,6 +329,28 @@ $connection->table('auth_attempts')->insert(['key_hash' => str_repeat('1', 64), 
 $throttle->fail('c@x.test', '3.3.3.3');
 check($connection->table('auth_attempts')->where('key_hash', str_repeat('0', 64))->first() === null, 'rows older than 2 windows are deleted');
 check($connection->table('auth_attempts')->where('key_hash', str_repeat('1', 64))->first() !== null, 'rows exactly 2 windows old are kept');
+// IPv6 addresses are bucketed by /64; IPv4-mapped IPv6 counts as the IPv4 address.
+for ($i = 0; $i < 5; $i++) {
+    $throttle->fail('v6@x.test', "2001:db8:1:2::{$i}");
+}
+check($throttle->retryAfter('v6@x.test', '2001:db8:1:2:ffff::9') === 900, 'addresses in one /64 share the email+IP counter');
+check($throttle->retryAfter('v6@x.test', '2001:db8:1:3::1') === null, 'another /64 has its own email+IP counter');
+for ($i = 0; $i < 20; $i++) {
+    $throttle->fail("v6u{$i}@x.test", '2001:db8:9:9::' . dechex($i + 1));
+}
+check($throttle->retryAfter('other@x.test', '2001:db8:9:9:abcd::1') === 900, 'addresses in one /64 share the per-IP counter');
+check($throttle->retryAfter('other@x.test', '2001:db8:9:a::1') === null, 'another /64 has its own per-IP counter');
+for ($i = 0; $i < 5; $i++) {
+    $throttle->fail('mapped@x.test', $i % 2 === 0 ? '::ffff:4.4.4.4' : '4.4.4.4');
+}
+check($throttle->retryAfter('mapped@x.test', '4.4.4.4') === 900 && $throttle->retryAfter('mapped@x.test', '::ffff:4.4.4.4') === 900,
+    '::ffff:4.4.4.4 shares the email+IP counter with 4.4.4.4');
+for ($i = 0; $i < 20; $i++) {
+    $throttle->fail("m{$i}@x.test", $i % 2 === 0 ? '::ffff:5.5.5.5' : '5.5.5.5');
+}
+check($throttle->retryAfter('fresh@x.test', '5.5.5.5') === 900, '::ffff:5.5.5.5 shares the per-IP counter with 5.5.5.5');
+check($throttle->retryAfter('fresh@x.test', '5.5.5.6') === null, 'another IPv4 address has its own counter');
+check($connection->table('auth_attempts')->where('key_hash', hash('sha256', 'i|5.5.5.5'))->first() !== null, 'IPv4 keys on the full address');
 Auth::useClock(null);
 
 // --- Auth endpoints, through Kernel with the real routes/api.php ---
@@ -467,7 +506,10 @@ $response = postJson('/auth/refresh', ['refresh_token' => str_repeat('r', 129)])
 check($response->status === 422 && array_keys(decoded($response)['fields']) === ['refresh_token'], 'refresh token over 128 bytes gives 422');
 $response = postJson('/auth/refresh', ['refresh_token' => '']);
 check($response->status === 422, 'empty refresh token gives 422');
-check($connection->table('users')->where('email', 'big@example.com')->first() === null, 'rejected registrations create nothing');
+$response = postJson('/auth/register', ['name' => 'Nul', 'email' => 'nul@example.com', 'password' => "abcdefgh\0"]);
+check($response->status === 422 && array_keys(decoded($response)['fields']) === ['password'], 'a password with a NUL byte gives 422, never 500');
+check($connection->table('users')->where('email', 'big@example.com')->first() === null
+    && $connection->table('users')->where('email', 'nul@example.com')->first() === null, 'rejected registrations create nothing');
 
 // Disabled: every route is 404, in both debug modes.
 $authRoutes = [['POST', '/auth/register'], ['POST', '/auth/login'], ['POST', '/auth/refresh'], ['POST', '/auth/logout'], ['POST', '/auth/logout-all'], ['GET', '/auth/me']];
@@ -488,6 +530,15 @@ Auth::configure(['enabled' => true, 'secret' => str_repeat('s', 10)], false, $co
 Auth::useClock(static fn (): int => 1_900_000_000);
 $response = postJson('/auth/login', ['email' => 'dave@example.com', 'password' => 'dave password']);
 check($response->status === 500 && $response->body === '{"error":"Internal Server Error"}', 'a 10-byte secret gives a generic 500');
+// The bad secret fails before the throttle is cleared, so it is no password oracle and resets nothing.
+$daveKey = hash('sha256', 'e|dave@example.com|192.0.2.44');
+for ($i = 0; $i < 2; $i++) {
+    check(postJson('/auth/login', ['email' => 'dave@example.com', 'password' => 'wrong password'], ip: '192.0.2.44')->status === 401, 'pre-seeded failure gives 401');
+}
+$response = postJson('/auth/login', ['email' => 'dave@example.com', 'password' => 'dave password'], ip: '192.0.2.44');
+check($response->status === 500, 'a correct login with a 10-byte secret gives 500');
+$daveRow = $connection->table('auth_attempts')->where('key_hash', $daveKey)->first();
+check($daveRow !== null && (int) $daveRow['attempts'] === 2, 'a 10-byte secret does not clear the email+IP failure counter');
 Auth::useClock(null);
 
 echo "Passed {$checks} auth checks.\n";

@@ -126,14 +126,16 @@ try {
         if ($error !== null) {
             throw new InvalidArgumentException($error);
         }
-        $users = new RouteJet\Auth\Users(RouteJet\Database\Database::connection());
+        $connection = RouteJet\Database\Database::connection();
+        $users = new RouteJet\Auth\Users($connection);
         $user = $users->findByEmail($email);
         if ($user === null) {
             throw new InvalidArgumentException('No user with that email.');
         }
-        $users->setPasswordHash((int) $user['id'], RouteJet\Auth\PasswordHasher::hash($password));
+        // Revokes every refresh token too, so a stolen session cannot outlive the reset.
+        $users->resetPassword((int) $user['id'], RouteJet\Auth\PasswordHasher::hash($password), new RouteJet\Auth\RefreshTokens($connection));
         unset($password);
-        echo "Password updated.\n";
+        echo "Password updated. Existing sessions signed out.\n";
     } else {
         fwrite(STDERR, "Usage: php routejet start|routes:cache|routes:clear|make:migration|migrate|migrate:status|migrate:rollback|auth:secret|auth:set-password\n");
         exit(1);
