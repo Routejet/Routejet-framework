@@ -83,8 +83,7 @@ JWT authentication is built in and off by default: register, login, refresh and 
 ```sh
 php routejet auth:secret
 php routejet migrate
-printf '%s
-' 'new password' | php routejet auth:set-password ada@example.test
+printf '%s\n' 'new password' | php routejet auth:set-password ada@example.test
 ```
 
 `auth:secret` prints a new signing secret to put in `config.php` (never commit it). `auth:set-password` sets a password for an existing user, reading it from standard input. Protect a route with `[Authenticate::class]`. See [the authentication guide](docs/auth.md) for configuration, endpoints, and deployment notes.

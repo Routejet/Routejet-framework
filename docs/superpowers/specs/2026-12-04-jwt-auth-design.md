@@ -88,7 +88,7 @@ This refines the earlier proposal ("refuse to start"), which would have stopped 
 - Helper `RouteJet\Auth\Auth::id(Request $request): ?int` returns the user id from the claims.
 - Helper `Auth::user(Request $request): ?array` loads the user row on demand, at most once per request, without `password_hash`. It returns null if the user no longer exists.
 - `GET /auth/me` uses `Auth::user()` and returns 401 if the user was deleted.
-- *Builder's call:* a deleted user's access token keeps passing the middleware until it expires (at most `access_ttl`, 15 minutes). Their refresh tokens are deleted with them, so they can't get another one. Controllers that must be sure the user still exists call `Auth::user()`.
+- *Builder's call:* a deleted user's access token keeps passing the middleware until it expires (at most `access_ttl`, 15 minutes). A deleted user's refresh tokens are rejected and removed on their next refresh attempt; delete the user's `refresh_tokens` rows when you delete a user (IDs may be reused on some MySQL/MariaDB versions). Controllers that must be sure the user still exists call `Auth::user()`.
 
 ### JWT (in-house, `RouteJet\Auth\Jwt`)
 
@@ -120,10 +120,10 @@ This refines the earlier proposal ("refuse to start"), which would have stopped 
 
 ### Login rate limiting
 
-- Table `auth_attempts`: `id`, `key_hash` (string 64, unique), `attempts` (integer), `window_start` (bigInteger).
-- Two counters per failed login (*builder's call*), keyed by a hash so the raw email and IP are not stored:
-  - email+IP: `sha256("e|" . lowercased email . "|" . REMOTE_ADDR)`, limit `login_max_attempts` (default 5). This slows password guessing against one account.
-  - IP alone: `sha256("i|" . REMOTE_ADDR)`, limit `login_max_attempts_per_ip` (default 20, new config key). This slows one IP trying a password across many emails (credential stuffing).
+- Table `auth_attempts`: `id`, `key_hash` (string 64, unique), `attempts` (integer), `window_start` (bigInteger, indexed for cleanup).
+- Two counters per failed login (*builder's call*), keyed by a hash so the raw email and IP are not stored. "IP" is `REMOTE_ADDR` normalized: IPv6 keys on its /64 (one host can rotate through a whole /64), IPv4-mapped IPv6 (`::ffff:a.b.c.d`) keys as the IPv4 address, IPv4 keys on the full address, anything unparsable is used as given.
+  - email+IP: `sha256("e|" . lowercased email . "|" . IP)`, limit `login_max_attempts` (default 5). This slows password guessing against one account.
+  - IP alone: `sha256("i|" . IP)`, limit `login_max_attempts_per_ip` (default 20, new config key). This slows one IP trying a password across many emails (credential stuffing).
 - There is deliberately no account-wide limit across all IPs, because it would let anyone lock a victim out by failing logins on purpose. Attacks spread over many IPs are left to deployment-level protection (WAF or Nginx `limit_req`), and the docs say so.
 - Each failed login increments both counters, resetting a counter when its window has passed. When either counter reaches its limit within `login_window`, login returns 429 with `Retry-After`, without checking the password. A successful login deletes the email+IP row only.
 - Cleanup (*builder's call*): every failed login also deletes rows whose window ended more than `login_window` ago. Growth is bounded by the per-IP limit, so one IP can add at most about 20 rows per window.
@@ -156,7 +156,7 @@ All request and response bodies are JSON. Auth responses carry `Cache-Control: n
 - `app/Http/AuthController.php`: the six endpoints (in `app/` so projects can change the responses).
 - `routes/api.php`: registers the auth routes.
 - Migration `..._add_auth_tables.php`: adds nullable `password_hash` to `users`; creates `refresh_tokens` and `auth_attempts`. `down()` drops the two tables and the column.
-- `routejet`: `auth:secret` command, plus `auth:set-password <email>` (*builder's call*), which reads the new password from standard input and sets it with the same hashing rules. Users created before auth existed have a NULL `password_hash`, can't log in, and can't re-register (409). This command is how an admin gives them a password. Login compares lowercased emails. The migration does not rewrite existing emails, because doing so could break the unique index. The docs tell owners to lowercase them themselves if needed.
+- `routejet`: `auth:secret` command, plus `auth:set-password <email>` (*builder's call*), which reads the new password from standard input and sets it with the same hashing rules, then revokes every refresh token of the user (access tokens stay valid up to `access_ttl`). Users created before auth existed have a NULL `password_hash`, can't log in, and can't re-register (409). This command is how an admin gives them a password. Login compares lowercased emails. The migration does not rewrite existing emails, because doing so could break the unique index. The docs tell owners to lowercase them themselves if needed.
 - `routejet`: usage line.
 - `config.php`: `auth` section with `enabled => false` and an empty secret, so existing installs keep working until they opt in.
 - `Request`: attributes.

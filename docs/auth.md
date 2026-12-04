@@ -45,7 +45,7 @@ The `auth` block in `config.php`, with defaults:
 | `login_max_attempts_per_ip` | `20` | Failed logins per IP, across all emails, within the window. |
 | `login_window` | `900` | Throttle window in seconds. |
 
-The TTLs, attempt limits and window must be positive integers. An invalid value throws at load time.
+The TTLs, attempt limits and window must be positive integers. An invalid value throws at load time: the config is validated at bootstrap, so every request (not only auth routes) fails with 500 until it is fixed.
 
 ## Endpoints
 
@@ -138,11 +138,15 @@ Clients should run one refresh at a time, and share the result with every reques
 ## What tokens cannot do
 
 - `logout-all` and `logout` revoke refresh tokens only. Access tokens already issued stay valid until they expire, up to `access_ttl` (15 minutes by default). Lower `access_ttl` if that is too long.
-- A deleted user's access token still passes `Authenticate` until it expires. Their refresh tokens are deleted with them, so they cannot get another one. `Auth::user()` and `GET /auth/me` return null or 401 for them.
+- A deleted user's access token still passes `Authenticate` until it expires. A deleted user's refresh tokens are rejected and removed on their next refresh attempt; delete the user's `refresh_tokens` rows when you delete a user (IDs may be reused on some MySQL/MariaDB versions). `Auth::user()` and `GET /auth/me` return null or 401 for them.
 
 ## Rate limiting and deployment
 
 Login throttling counts failed logins per email and IP (`login_max_attempts`) and per IP across all emails (`login_max_attempts_per_ip`) within `login_window`. A successful login clears the email and IP counter. Counters store hashes, not raw emails or IPs. There is deliberately no account-wide limit across all IPs, because it would let anyone lock a user out by failing logins on purpose.
+
+An IPv6 client is counted by its /64 prefix, because one host usually controls a whole /64 and could otherwise rotate addresses to get fresh counters. An IPv4-mapped IPv6 address (`::ffff:1.2.3.4`) counts as the IPv4 address, and IPv4 counts per full address. Users behind one IPv6 /64 or one IPv4 NAT therefore share the per-IP limit.
+
+The check is best-effort under concurrency: the counter is read before the password is verified, so parallel requests can get a few extra guesses past the limit before they are blocked.
 
 This does not stop attacks spread over many IPs. `POST /auth/register` is not rate limited at all, and every valid request runs a password hash, which is expensive. Put a limit in front of `/auth/` at the web server or a WAF. For Nginx:
 
@@ -154,6 +158,8 @@ location /auth/ {
     # ... the usual PHP-FPM handling
 }
 ```
+
+`$binary_remote_addr` keys on the full IPv6 address, so this Nginx limit has the same IPv6 blind spot: a client rotating through its /64 gets a fresh bucket per address. The login throttle above buckets by /64; register has only this limit.
 
 Throttling keys on `REMOTE_ADDR` as given, and `X-Forwarded-For` is never trusted. Behind a proxy or load balancer, configure the web server so `REMOTE_ADDR` is the real client IP (for Nginx, the `realip` module with trusted proxy addresses only). Otherwise every client shares one counter. Serve auth over TLS.
 
@@ -167,7 +173,7 @@ Users created before auth existed have no password and cannot log in. They also 
 printf '%s\n' 'new password here' | php routejet auth:set-password ada@example.test
 ```
 
-It applies the same length and hashing rules as register. A leading UTF-8 BOM, which Windows PowerShell adds to piped input, is removed. Note that `printf` puts the password in your shell history; type it interactively (the command waits for one line) if that matters.
+It applies the same length and hashing rules as register, then revokes every refresh token of that user and prints "Password updated. Existing sessions signed out." Access tokens already issued stay valid until they expire, up to `access_ttl`. A leading UTF-8 BOM, which Windows PowerShell adds to piped input, is removed. Note that `printf` puts the password in your shell history; type it interactively (the command waits for one line) if that matters.
 
 Login and `auth:set-password` compare lowercased emails. The migration does not rewrite existing emails, because that could break the unique index. If you have mixed-case emails, lowercase them yourself first.
 
