@@ -314,4 +314,180 @@ check($connection->table('auth_attempts')->where('key_hash', str_repeat('0', 64)
 check($connection->table('auth_attempts')->where('key_hash', str_repeat('1', 64))->first() !== null, 'rows exactly 2 windows old are kept');
 Auth::useClock(null);
 
+// --- Auth endpoints, through Kernel with the real routes/api.php ---
+Database::configure(['driver' => 'sqlite', 'sqlite' => ['path' => ':memory:']]);
+$connection = Database::connection();
+$schema = new Schema($connection);
+(require dirname(__DIR__) . '/database/migrations/2026_12_02_000001_create_users_table.php')->up($schema);
+(require dirname(__DIR__) . '/database/migrations/2026_12_04_000001_add_auth_tables.php')->up($schema);
+$endpointSecret = str_repeat('e', 32);
+Auth::configure(['enabled' => true, 'secret' => $endpointSecret], false, $connection);
+Auth::useClock(static fn (): int => 1_900_000_000);
+$apiRouter = new Router();
+(require dirname(__DIR__) . '/routes/api.php')($apiRouter);
+$api = new Kernel($apiRouter);
+
+function callApi(string $method, string $path, ?string $body = null, ?string $token = null, string $ip = '203.0.113.5'): RouteJet\Http\Response
+{
+    global $api;
+    $server = ['REMOTE_ADDR' => $ip, 'CONTENT_TYPE' => 'application/json'];
+    if ($token !== null) {
+        $server['HTTP_AUTHORIZATION'] = 'Bearer ' . $token;
+    }
+    return $api->handle(new Request($method, $path, server: $server, body: $body ?? ''));
+}
+function postJson(string $path, mixed $data, ?string $token = null, string $ip = '203.0.113.5'): RouteJet\Http\Response
+{
+    return callApi('POST', $path, json_encode($data), $token, $ip);
+}
+function noStore(RouteJet\Http\Response $response): bool
+{
+    return ($response->headers['Cache-Control'] ?? null) === 'no-store';
+}
+function decoded(RouteJet\Http\Response $response): mixed
+{
+    return json_decode($response->body, true);
+}
+
+// Register.
+$response = postJson('/auth/register', ['name' => '  Ada Lovelace ', 'email' => '  Ada@Example.COM ', 'password' => 'correct horse']);
+$registered = decoded($response);
+check($response->status === 201 && noStore($response), 'register gives 201 with no-store: ' . $response->status . ' ' . $response->body);
+check(is_array($registered) && array_keys($registered) === ['user', 'access_token', 'token_type', 'expires_in', 'refresh_token'], 'register returns the five keys');
+check(!array_key_exists('password_hash', $registered['user']) && !str_contains($response->body, 'password_hash'), 'register never returns password_hash');
+check($registered['user']['email'] === 'ada@example.com' && $registered['user']['name'] === 'Ada Lovelace', 'register trims and lowercases');
+check($registered['token_type'] === 'Bearer' && $registered['expires_in'] === 900 && is_string($registered['refresh_token']), 'register token fields');
+$adaUserId = (int) $registered['user']['id'];
+$stored = $connection->table('users')->where('id', $adaUserId)->first();
+check(PasswordHasher::verify('correct horse', $stored['password_hash']), 'register stores a verifiable hash');
+$response = postJson('/auth/register', ['name' => 'Imposter', 'email' => 'ADA@EXAMPLE.COM', 'password' => 'other password']);
+check($response->status === 409 && $response->body === '{"error":"Email already registered"}' && noStore($response), 'duplicate email in uppercase gives 409');
+check($connection->table('users')->count() === 1, 'a 409 creates no user');
+
+// Login.
+$response = postJson('/auth/login', ['email' => 'ada@example.com', 'password' => 'correct horse']);
+$loggedIn = decoded($response);
+check($response->status === 200 && noStore($response) && array_keys($loggedIn) === ['user', 'access_token', 'token_type', 'expires_in', 'refresh_token'], 'login gives 200 with tokens');
+check(!str_contains($response->body, 'password_hash') && (int) $loggedIn['user']['id'] === $adaUserId, 'login returns the public user');
+$wrongPassword = postJson('/auth/login', ['email' => 'ada@example.com', 'password' => 'wrong password']);
+$unknownEmail = postJson('/auth/login', ['email' => 'nobody@example.com', 'password' => 'correct horse']);
+check($wrongPassword->status === 401 && $unknownEmail->status === 401, 'wrong password and unknown email give 401');
+check($wrongPassword->body === '{"error":"Invalid credentials"}' && $wrongPassword->body === $unknownEmail->body
+    && $wrongPassword->headers === $unknownEmail->headers && noStore($wrongPassword), 'both 401s are identical');
+
+// Me.
+$response = callApi('GET', '/auth/me', token: $loggedIn['access_token']);
+check($response->status === 200 && noStore($response) && decoded($response)['user']['email'] === 'ada@example.com'
+    && !str_contains($response->body, 'password_hash'), 'me gives 200 with the user');
+$response = callApi('GET', '/auth/me');
+check($response->status === 401 && $response->body === '{"error":"Unauthenticated"}' && noStore($response), 'me without a token gives 401');
+$carol = decoded(postJson('/auth/register', ['name' => 'Carol', 'email' => 'carol@example.com', 'password' => 'carol password']));
+$connection->table('users')->where('id', (int) $carol['user']['id'])->delete();
+$response = callApi('GET', '/auth/me', token: $carol['access_token']);
+check($response->status === 401 && noStore($response), 'me after deleting the user gives 401');
+
+// Auth::user caches per request.
+$meRequest = Auth::authenticate(new Request('GET', '/auth/me', server: ['HTTP_AUTHORIZATION' => 'Bearer ' . $loggedIn['access_token']]));
+$first = Auth::user($meRequest);
+$connection->table('users')->where('id', $adaUserId)->update(['name' => 'Changed']);
+check($first['name'] === 'Ada Lovelace' && Auth::user($meRequest)['name'] === 'Ada Lovelace', 'Auth::user loads once per request');
+check(!array_key_exists('password_hash', $first), 'Auth::user omits password_hash');
+check(Auth::user(new Request('GET', '/')) === null, 'Auth::user is null without claims');
+$connection->table('users')->where('id', $adaUserId)->update(['name' => 'Ada Lovelace']);
+
+// Refresh.
+$response = postJson('/auth/refresh', ['refresh_token' => $loggedIn['refresh_token']]);
+$refreshed = decoded($response);
+check($response->status === 200 && noStore($response) && array_keys($refreshed) === ['user', 'access_token', 'token_type', 'expires_in', 'refresh_token']
+    && $refreshed['refresh_token'] !== $loggedIn['refresh_token'] && (int) $refreshed['user']['id'] === $adaUserId, 'refresh gives 200 with a new refresh token');
+check(!str_contains($response->body, 'password_hash'), 'refresh never returns password_hash');
+$response = postJson('/auth/refresh', ['refresh_token' => $loggedIn['refresh_token']]);
+check($response->status === 401 && noStore($response), 'reusing a rotated refresh token gives 401');
+$response = postJson('/auth/refresh', ['refresh_token' => $refreshed['refresh_token']]);
+check($response->status === 401, 'after reuse the new refresh token is 401 too');
+check($connection->table('refresh_tokens')->where('user_id', $adaUserId)->where('revoked_at', null)->count() === 0, 'reuse revoked every token');
+
+// Logout.
+$session = decoded(postJson('/auth/login', ['email' => 'ada@example.com', 'password' => 'correct horse']));
+$response = postJson('/auth/logout', ['refresh_token' => $session['refresh_token']]);
+check($response->status === 204 && $response->body === '' && noStore($response), 'logout gives 204 with no-store');
+check(postJson('/auth/refresh', ['refresh_token' => $session['refresh_token']])->status === 401, 'a logged-out refresh token gives 401');
+check(postJson('/auth/logout', ['refresh_token' => 'unknown'])->status === 204, 'logout of an unknown token gives 204');
+
+// Logout-all.
+$sessionA = decoded(postJson('/auth/login', ['email' => 'ada@example.com', 'password' => 'correct horse']));
+$sessionB = decoded(postJson('/auth/login', ['email' => 'ada@example.com', 'password' => 'correct horse']));
+check(callApi('POST', '/auth/logout-all')->status === 401, 'logout-all without a token gives 401');
+$response = callApi('POST', '/auth/logout-all', token: $sessionA['access_token']);
+check($response->status === 204 && $response->body === '' && noStore($response), 'logout-all gives 204 with no-store');
+check(postJson('/auth/refresh', ['refresh_token' => $sessionA['refresh_token']])->status === 401
+    && postJson('/auth/refresh', ['refresh_token' => $sessionB['refresh_token']])->status === 401, 'logout-all revokes every refresh token');
+
+// Login upgrades an outdated hash.
+$weakId = (new Users($connection))->create('Weak', 'weak@example.com', password_hash('weak password', PASSWORD_BCRYPT, ['cost' => 4]));
+check(postJson('/auth/login', ['email' => 'weak@example.com', 'password' => 'weak password'])->status === 200, 'login with an old hash works');
+$upgraded = $connection->table('users')->where('id', $weakId)->first()['password_hash'];
+check(!PasswordHasher::needsRehash($upgraded) && PasswordHasher::verify('weak password', $upgraded), 'login rehashes an outdated hash');
+
+// Throttle: 6 bad logins in a row, the 6th is 429 even with the right password.
+for ($i = 1; $i <= 5; $i++) {
+    $response = postJson('/auth/login', ['email' => 'ada@example.com', 'password' => 'wrong password'], ip: '198.51.100.7');
+    check($response->status === 401, "bad login {$i} gives 401");
+}
+$response = postJson('/auth/login', ['email' => 'ada@example.com', 'password' => 'correct horse'], ip: '198.51.100.7');
+check($response->status === 429 && $response->body === '{"error":"Too many login attempts"}'
+    && ($response->headers['Retry-After'] ?? null) === '900' && noStore($response), '6th login gives 429 with Retry-After');
+check(postJson('/auth/login', ['email' => 'ada@example.com', 'password' => 'correct horse'])->status === 200, 'another IP is not blocked');
+
+// Wrong-shape bodies give 422, never 500.
+$bodyError = '{"error":"Validation failed","fields":{"body":"Expected a JSON object."}}';
+foreach (['/auth/register', '/auth/login', '/auth/refresh', '/auth/logout'] as $path) {
+    foreach (['[]', '"x"', 'null', '42', '[1,2]'] as $raw) {
+        $response = callApi('POST', $path, $raw);
+        check($response->status === 422 && $response->body === $bodyError && noStore($response), "{$path} with {$raw} gives 422");
+    }
+    $response = postJson($path, ['email' => 1, 'password' => ['a'], 'name' => null, 'refresh_token' => 5]);
+    check($response->status === 422 && noStore($response) && decoded($response)['error'] === 'Validation failed', "{$path} with wrong field types gives 422");
+}
+$response = postJson('/auth/login', ['email' => 1, 'password' => ['a']]);
+check(array_keys(decoded($response)['fields']) === ['email', 'password'], 'each wrong field gets its error');
+$response = postJson('/auth/register', ['name' => 'Big', 'email' => 'big@example.com', 'password' => str_repeat('p', 1_000_000)]);
+check($response->status === 422 && array_keys(decoded($response)['fields']) === ['password'], 'a 1 MB password on register gives 422');
+$response = postJson('/auth/login', ['email' => 'big@example.com', 'password' => str_repeat('p', 1_000_000)]);
+check($response->status === 422 && array_keys(decoded($response)['fields']) === ['password'], 'a 1 MB password on login gives 422');
+$response = callApi('POST', '/auth/register', "{\"name\":\"\xff\",\"email\":\"a@b.test\",\"password\":\"long enough\"}");
+check($response->status === 400 && noStore($response), 'invalid UTF-8 JSON gives 400, never 500');
+$response = callApi('POST', '/auth/login', '{broken');
+check($response->status === 400 && noStore($response), 'malformed JSON gives 400');
+$response = postJson('/auth/register', ['name' => 'X', 'email' => 'not-an-email', 'password' => 'short']);
+check($response->status === 422 && array_keys(decoded($response)['fields']) === ['email', 'password'], 'bad email and short password give 422');
+$response = postJson('/auth/register', ['name' => '   ', 'email' => str_repeat('a', 250) . '@example.com', 'password' => 'long enough']);
+check($response->status === 422 && array_keys(decoded($response)['fields']) === ['name', 'email'], 'blank name and long email are rejected');
+$response = postJson('/auth/refresh', ['refresh_token' => str_repeat('r', 129)]);
+check($response->status === 422 && array_keys(decoded($response)['fields']) === ['refresh_token'], 'refresh token over 128 bytes gives 422');
+$response = postJson('/auth/refresh', ['refresh_token' => '']);
+check($response->status === 422, 'empty refresh token gives 422');
+check($connection->table('users')->where('email', 'big@example.com')->first() === null, 'rejected registrations create nothing');
+
+// Disabled: every route is 404, in both debug modes.
+$authRoutes = [['POST', '/auth/register'], ['POST', '/auth/login'], ['POST', '/auth/refresh'], ['POST', '/auth/logout'], ['POST', '/auth/logout-all'], ['GET', '/auth/me']];
+foreach ([true, false] as $debugMode) {
+    Auth::configure(['enabled' => false, 'secret' => $endpointSecret], $debugMode, $connection);
+    foreach ($authRoutes as [$method, $path]) {
+        $response = callApi($method, $path, '{"email":"ada@example.com","password":"correct horse"}', $loggedIn['access_token']);
+        check($response->status === 404 && $response->body === '{"error":"Not Found"}' && noStore($response),
+            "{$method} {$path} disabled (debug " . var_export($debugMode, true) . ') gives 404: ' . $response->status);
+    }
+}
+
+// A 10-byte secret is a server error, never a token.
+Auth::configure(['enabled' => true, 'secret' => $endpointSecret], false, $connection);
+Auth::useClock(static fn (): int => 1_900_000_000);
+(new Users($connection))->create('Dave', 'dave@example.com', PasswordHasher::hash('dave password'));
+Auth::configure(['enabled' => true, 'secret' => str_repeat('s', 10)], false, $connection);
+Auth::useClock(static fn (): int => 1_900_000_000);
+$response = postJson('/auth/login', ['email' => 'dave@example.com', 'password' => 'dave password']);
+check($response->status === 500 && $response->body === '{"error":"Internal Server Error"}', 'a 10-byte secret gives a generic 500');
+Auth::useClock(null);
+
 echo "Passed {$checks} auth checks.\n";

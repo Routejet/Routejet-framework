@@ -27,6 +27,8 @@ final class Auth
     private static bool $debug = false;
     private static ?Connection $connection = null;
     private static ?\Closure $clock = null;
+    /** @var \WeakMap<Request, array{user: ?array}>|null */
+    private static ?\WeakMap $users = null;
 
     public static function configure(#[\SensitiveParameter] array $config, bool $debug = false, ?Connection $connection = null): void
     {
@@ -34,6 +36,7 @@ final class Auth
         self::$debug = $debug;
         self::$connection = $connection;
         self::$clock = null;
+        self::$users = null;
     }
 
     /** Forget everything; the next use reloads the root config.php. For tests. */
@@ -43,6 +46,7 @@ final class Auth
         self::$debug = false;
         self::$connection = null;
         self::$clock = null;
+        self::$users = null;
     }
 
     public static function enabled(): bool
@@ -153,6 +157,20 @@ final class Auth
     {
         $claims = $request->attribute('auth.claims');
         return is_array($claims) ? self::userIdFrom($claims['sub'] ?? null) : null;
+    }
+
+    /** The authenticated user's row without password_hash, loaded at most once per request; null if none or deleted. */
+    public static function user(Request $request): ?array
+    {
+        $id = self::id($request);
+        if ($id === null) {
+            return null;
+        }
+        self::$users ??= new \WeakMap();
+        if (!isset(self::$users[$request])) {
+            self::$users[$request] = ['user' => (new Users(self::connection()))->find($id)];
+        }
+        return self::$users[$request]['user'];
     }
 
     public static function unauthenticated(): HttpException
