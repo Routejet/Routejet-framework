@@ -4,6 +4,7 @@
 - [Configuration: the single project config.php](../README.md#configuration)
 - [Security behavior and deployment notes](security.md)
 - [Models: SQLite, MySQL, safe queries, and transactions](models.md)
+- [Authentication: JWT login, refresh tokens, and protected routes](auth.md)
 - [Migrations: portable schemas, CLI commands, and rollback](migrations.md)
 - [Project setup, routing, deployment, and benchmarks](../README.md)
 

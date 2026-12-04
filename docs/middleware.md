@@ -93,7 +93,7 @@ public function handle(Request $request, Closure $next): Response
 }
 ```
 
-Later middleware and the handler are skipped, and later middleware objects are not constructed. This is an example request check, not authentication.
+Later middleware and the handler are skipped, and later middleware objects are not constructed. This is an example request check, not authentication. For authentication use `RouteJet\Http\Middleware\Authenticate`; see [authentication](auth.md).
 
 ## Errors, HEAD, and OPTIONS
 

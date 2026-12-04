@@ -31,7 +31,7 @@ The public entry point disables PHP diagnostic display before loading bootstrap/
 - Docker's build context is limited to the three deployment files the image needs, excluding project configuration, caches, and Git history.
 - Keep `debug` false in production, supply real configuration secrets during deployment, and keep them out of commits. Configuration stays in the single root `config.php`.
 
-The sample `/__baseline` Nginx location exists only for performance testing; remove it from production deployments. These changes do not add authentication or authorization to endpoints.
+The sample `/__baseline` Nginx location exists only for performance testing; remove it from production deployments. Authentication is available and off by default; see [the authentication guide](auth.md). RouteJet has no authorization (roles or permissions).
 
 ## Database queries
 

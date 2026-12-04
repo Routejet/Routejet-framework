@@ -11,6 +11,7 @@ php tests/security.php
 php tests/database.php
 php tests/migrations.php
 php tests/http.php
+php tests/auth.php
 php routejet start
 ```
 
@@ -75,6 +76,18 @@ Register global middleware in the `middleware` list in `config.php`. Lists run i
 
 Read [how to create your own middleware](docs/middleware.md) for complete examples, ordering, short-circuits, errors, and testing. See the [documentation index and writing guide](docs/README.md) to add your own project documentation.
 
+## Authentication
+
+JWT authentication is built in and off by default: register, login, refresh and logout endpoints under `/auth/`, plus an `Authenticate` middleware for protected routes.
+
+```sh
+php routejet auth:secret
+php routejet migrate
+printf '%s\n' 'new password' | php routejet auth:set-password ada@example.test
+```
+
+`auth:secret` prints a new signing secret to put in `config.php` (never commit it). `auth:set-password` sets a password for an existing user, reading it from standard input. Protect a route with `[Authenticate::class]`. See [the authentication guide](docs/auth.md) for configuration, endpoints, and deployment notes.
+
 ## Models and databases
 
 Configure SQLite or MySQL in `config.php`. Connections are lazy and use PDO; enable `pdo_sqlite` or `pdo_mysql` for the selected driver. The included `App\Models\User` declares its table and writable fields:
@@ -125,7 +138,7 @@ The sample stack runs Nginx and PHP-FPM with four static workers and OPcache, PD
 
 Treat the pool and memory settings as initial benchmark values. Measure active-worker private memory (or PSS accounting for shared OPcache), reserve memory for the OS, Nginx, and shared segments, then choose a worker limit within that budget. Increase concurrency while monitoring CPU, FPM queueing, downstream connections, latency, and errors. `memory_limit` is not worker RSS. Static pools keep workers ready but consume idle memory; dynamic pools may suit variable traffic better.
 
-For immutable production deployments set `opcache.validate_timestamps=0` and reload/replace FPM workers after publishing code, configuration, and route cache. Keep timestamp validation enabled in development. Size OPcache against the actual application. Debug output is disabled by default; unexpected exceptions are logged and clients receive a generic 500. Set `'debug' => true` in `config.php` to enable exception messages during development, and keep it `false` in production. TLS termination, authentication, CORS, and rate limiting are outside the current scope. Remove the Nginx `/__baseline` location before production.
+For immutable production deployments set `opcache.validate_timestamps=0` and reload/replace FPM workers after publishing code, configuration, and route cache. Keep timestamp validation enabled in development. Size OPcache against the actual application. Debug output is disabled by default; unexpected exceptions are logged and clients receive a generic 500. Set `'debug' => true` in `config.php` to enable exception messages during development, and keep it `false` in production. TLS termination, CORS, and general rate limiting are outside the current scope; see [authentication](docs/auth.md) for login throttling. Remove the Nginx `/__baseline` location before production.
 
 ## Performance verification
 

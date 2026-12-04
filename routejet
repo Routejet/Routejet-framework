@@ -106,8 +106,38 @@ try {
                 }
             }
         }
+    } elseif ($command === 'auth:secret') {
+        // Prints only; never writes config.php.
+        echo rtrim(strtr(base64_encode(random_bytes(64)), '+/', '-_'), '=') . "\n";
+    } elseif ($command === 'auth:set-password') {
+        // The password comes from STDIN, never argv, so it stays out of shell history and process lists.
+        $email = $argv[2] ?? null;
+        if (!is_string($email) || $email === '' || count($argv) !== 3) {
+            throw new InvalidArgumentException('Usage: php routejet auth:set-password <email> (new password on STDIN)');
+        }
+        $line = fgets(STDIN);
+        $password = $line === false ? '' : rtrim($line, "\r\n");
+        // Windows PowerShell prefixes piped input with a UTF-8 BOM; it is never part of the password.
+        if (str_starts_with($password, "\xEF\xBB\xBF")) {
+            $password = substr($password, 3);
+        }
+        unset($line);
+        $error = RouteJet\Auth\PasswordHasher::validate($password);
+        if ($error !== null) {
+            throw new InvalidArgumentException($error);
+        }
+        $connection = RouteJet\Database\Database::connection();
+        $users = new RouteJet\Auth\Users($connection);
+        $user = $users->findByEmail($email);
+        if ($user === null) {
+            throw new InvalidArgumentException('No user with that email.');
+        }
+        // Revokes every refresh token too, so a stolen session cannot outlive the reset.
+        $users->resetPassword((int) $user['id'], RouteJet\Auth\PasswordHasher::hash($password), new RouteJet\Auth\RefreshTokens($connection));
+        unset($password);
+        echo "Password updated. Existing sessions signed out.\n";
     } else {
-        fwrite(STDERR, "Usage: php routejet start|routes:cache|routes:clear|make:migration|migrate|migrate:status|migrate:rollback\n");
+        fwrite(STDERR, "Usage: php routejet start|routes:cache|routes:clear|make:migration|migrate|migrate:status|migrate:rollback|auth:secret|auth:set-password\n");
         exit(1);
     }
 } catch (Throwable $exception) {

@@ -133,6 +133,14 @@ try {
     checkHttp($status === 404, 'Internal files must not be served.');
     [$status, $body] = sendHttp('GET', '/config.php');
     checkHttp($status === 404 && $body === '{"error":"Not Found"}', 'Root configuration must not be served.');
+    // The shipped config.php has auth disabled: the auth routes answer 404.
+    [$status, $body, $headers] = sendHttp('POST', '/auth/login', '{"email":"a@example.com","password":"password1"}');
+    checkHttp($status === 404 && $body === '{"error":"Not Found"}' && ($headers['cache-control'] ?? '') === 'no-store',
+        'Disabled auth login must be 404.');
+    [$status, $body] = sendHttp('GET', '/auth/me');
+    checkHttp($status === 404 && $body === '{"error":"Not Found"}', 'Disabled auth me must be 404.');
+    [$status, , $headers] = sendHttp('GET', '/auth/login');
+    checkHttp($status === 405 && ($headers['allow'] ?? '') === 'POST, OPTIONS', 'Auth routes must be registered (and cached).');
     echo "Passed {$checks} HTTP checks (" . (is_file($base . '/var/cache/routes.php') ? 'cached' : 'uncached') . ").\n";
 } finally {
     proc_terminate($process);
