@@ -106,8 +106,11 @@ try {
                 }
             }
         }
+    } elseif ($command === 'auth:secret') {
+        // Prints only; never writes config.php.
+        echo rtrim(strtr(base64_encode(random_bytes(64)), '+/', '-_'), '=') . "\n";
     } else {
-        fwrite(STDERR, "Usage: php routejet start|routes:cache|routes:clear|make:migration|migrate|migrate:status|migrate:rollback\n");
+        fwrite(STDERR, "Usage: php routejet start|routes:cache|routes:clear|make:migration|migrate|migrate:status|migrate:rollback|auth:secret\n");
         exit(1);
     }
 } catch (Throwable $exception) {
