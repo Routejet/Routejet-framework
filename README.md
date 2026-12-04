@@ -11,10 +11,10 @@ php tests/security.php
 php tests/database.php
 php tests/migrations.php
 php tests/http.php
-php -S 127.0.0.1:8000 -t public public/index.php
+php routejet start
 ```
 
-The built-in server is for development only. Example endpoints:
+`php routejet start` runs PHP's built-in server on http://127.0.0.1:8000 (change it with `--host=` and `--port=`). It is for development only. Example endpoints:
 
 ```sh
 curl http://127.0.0.1:8000/health
@@ -91,11 +91,11 @@ Create the schema before using a model. Values use bound parameters, identifiers
 ## Migrations
 
 ```sh
-php bin/routejet make:migration create_posts_table
+php routejet make:migration create_posts_table
 # Edit the generated file, then apply pending migrations:
-php bin/routejet migrate
-php bin/routejet migrate:status
-php bin/routejet migrate:rollback
+php routejet migrate
+php routejet migrate:status
+php routejet migrate:rollback
 ```
 
 The same schema builder automatically generates SQLite or MySQL SQL from the driver selected in `config.php`. An initial `users` migration is included. Migration history tracks batches and checksums; rollback reverses the latest batch. Commands run explicitly during development/deployment and add no HTTP-request migration work. MySQL DDL cannot be transactionally rolled back; failed migrations block automatic retries for inspection. Read [the migration guide](docs/migrations.md) for schema helpers, failure handling, and container commands.
@@ -103,8 +103,8 @@ The same schema builder automatically generates SQLite or MySQL SQL from the dri
 ## Production route cache
 
 ```sh
-php bin/routejet routes:cache
-php bin/routejet routes:clear
+php routejet routes:cache
+php routejet routes:clear
 ```
 
 Build the cache during deployment, before accepting traffic. Cached tables skip route registration and pattern construction on requests. Cache publication uses a temporary file and rename. Cached routes must use controller handlers: closures are rejected. Route middleware class names are cached too. Rebuild after route or middleware-list changes; source changes are not checked when a cache exists. Middleware support requires cache format version 2: rebuild older caches before deployment. The cache is trusted executable PHP: deploy it as read-only application code, never from request input. Only deployment tooling needs write access to `var/cache`.
@@ -114,9 +114,9 @@ Build the cache during deployment, before accepting traffic. Cached tables skip 
 With Docker Compose installed:
 
 ```sh
-php bin/routejet routes:cache
+php routejet routes:cache
 docker compose up --build -d
-docker compose exec --user www-data php php bin/routejet migrate
+docker compose exec --user www-data php php routejet migrate
 curl http://127.0.0.1:8080/health
 docker compose down
 ```

@@ -60,7 +60,7 @@ The default `$hidden` list is `['password', 'password_hash', 'remember_token']`.
 
 ## Create the schema
 
-Tables are not created during HTTP requests. Run `php bin/routejet migrate` to apply the included User migration using the configured driver. Use [portable migration files](migrations.md) for later schema changes, or developer-owned schema SQL through administration/deployment tooling. Equivalent basic schema examples for the User model:
+Tables are not created during HTTP requests. Run `php routejet migrate` to apply the included User migration using the configured driver. Use [portable migration files](migrations.md) for later schema changes, or developer-owned schema SQL through administration/deployment tooling. Equivalent basic schema examples for the User model:
 
 SQLite:
 
