@@ -2,13 +2,42 @@
 <?php
 declare(strict_types=1);
 
-require dirname(__DIR__) . '/autoload.php';
+require __DIR__ . '/autoload.php';
 
-$base = dirname(__DIR__);
+$base = __DIR__;
 $cache = $base . '/var/cache/routes.php';
 $command = $argv[1] ?? '';
 try {
-    if ($command === 'routes:cache') {
+    if ($command === 'start') {
+        $host = '127.0.0.1';
+        $port = '8000';
+        foreach (array_slice($argv, 2) as $argument) {
+            if (str_starts_with($argument, '--host=') && strlen($argument) > 7) {
+                $host = substr($argument, 7);
+            } elseif (str_starts_with($argument, '--port=') && strlen($argument) > 7) {
+                $port = substr($argument, 7);
+            } else {
+                throw new InvalidArgumentException('Usage: php routejet start [--host=127.0.0.1] [--port=8000]');
+            }
+        }
+        if (preg_match('/^[A-Za-z0-9.\-:\[\]]+$/', $host) !== 1) {
+            throw new InvalidArgumentException('Invalid host: ' . $host);
+        }
+        if (preg_match('/^\d{1,5}$/', $port) !== 1 || (int) $port < 1 || (int) $port > 65535) {
+            throw new InvalidArgumentException('Invalid port: ' . $port);
+        }
+        echo "RouteJet development server: http://{$host}:{$port} (Ctrl+C to stop; not for production)\n";
+        $process = proc_open(
+            [PHP_BINARY, '-S', $host . ':' . $port, '-t', $base . '/public', $base . '/public/index.php'],
+            [STDIN, STDOUT, STDERR],
+            $pipes,
+            $base,
+        );
+        if (!is_resource($process)) {
+            throw new RuntimeException('Cannot start the development server.');
+        }
+        exit(proc_close($process));
+    } elseif ($command === 'routes:cache') {
         $router = new RouteJet\Routing\Router();
         $register = require $base . '/routes/api.php';
         $register($router);
@@ -56,7 +85,7 @@ try {
         }
         if ($command === 'make:migration') {
             if ($name === null) {
-                throw new InvalidArgumentException('Usage: php bin/routejet make:migration name [--create=table]');
+                throw new InvalidArgumentException('Usage: php routejet make:migration name [--create=table]');
             }
             echo 'Created: ' . (new RouteJet\Database\Migrations\MigrationCreator())->create($directory, $name, $table) . "\n";
         } else {
@@ -78,7 +107,7 @@ try {
             }
         }
     } else {
-        fwrite(STDERR, "Usage: php bin/routejet routes:cache|routes:clear|make:migration|migrate|migrate:status|migrate:rollback\n");
+        fwrite(STDERR, "Usage: php routejet start|routes:cache|routes:clear|make:migration|migrate|migrate:status|migrate:rollback\n");
         exit(1);
     }
 } catch (Throwable $exception) {

@@ -109,7 +109,7 @@ Later middleware and the handler are skipped, and later middleware objects are n
 Route middleware class names are included in the compiled route table. Global middleware is loaded from `config.php` and does not require a route-cache rebuild. After changing route registrations or their middleware lists, rebuild:
 
 ```sh
-php bin/routejet routes:cache
+php routejet routes:cache
 ```
 
 This feature changes the route cache format to version 2. Rebuild any older cache before serving requests. With OPcache timestamp validation disabled, reload or replace FPM workers after deploying any code or cache changes.

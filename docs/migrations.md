@@ -9,8 +9,8 @@ Migrations are explicit CLI/deployment work. The HTTP bootstrap never scans migr
 An initial migration for the example User model is included in `database/migrations/`:
 
 ```sh
-php bin/routejet migrate:status
-php bin/routejet migrate
+php routejet migrate:status
+php routejet migrate
 ```
 
 The configured database must be available. SQLite can create its configured file when the parent directory exists and is writable. MySQL needs an existing database and a deployment account with the schema privileges required by your migrations. The runner creates its own `routejet_migrations` history table, then applies pending files in filename order. Running `migrate` again skips files already applied.
@@ -20,19 +20,19 @@ If you already created a `users` table manually, reconcile that schema before ap
 ## Create a migration
 
 ```sh
-php bin/routejet make:migration create_posts_table
+php routejet make:migration create_posts_table
 ```
 
 Names matching `create_NAME_table` automatically receive a create/drop scaffold. A custom migration name can specify its table explicitly:
 
 ```sh
-php bin/routejet make:migration initial_posts --create=posts
+php routejet make:migration initial_posts --create=posts
 ```
 
 Other names receive empty `up()` and `down()` methods for you to fill in:
 
 ```sh
-php bin/routejet make:migration add_bio_to_users
+php routejet make:migration add_bio_to_users
 ```
 
 Files use UTC timestamps with microseconds and a lowercase descriptive name. Creation never connects to the database or overwrites an existing migration with the same descriptive name.
@@ -118,8 +118,8 @@ $schema->dropIndex('posts', 'posts_published_index');
 ## Status and rollback
 
 ```sh
-php bin/routejet migrate:status
-php bin/routejet migrate:rollback
+php routejet migrate:status
+php routejet migrate:rollback
 ```
 
 Each `migrate` invocation assigns one batch number to its pending migrations. Rollback calls `down()` for the latest batch in reverse filename order and removes those history rows. A subsequent `migrate` can apply them again. Rollback executes your code and can delete data; write and review `down()` carefully before using it on a real database.
@@ -141,8 +141,8 @@ Migration files are trusted executable project code. They should only declare th
 The normal commands use the single root `config.php` and `database/migrations/`. Optional CLI-only overrides are available for deployment/testing:
 
 ```sh
-php bin/routejet migrate --config=/absolute/path/project-config.php
-php bin/routejet migrate --path=/absolute/path/migrations
+php routejet migrate --config=/absolute/path/project-config.php
+php routejet migrate --path=/absolute/path/migrations
 ```
 
 `--path` is also available on creation, status, and rollback. `--config` is available on migrate/status/rollback and must return a project-style `['database' => ...]` array. These paths are trusted local CLI input and are never accepted through HTTP.
@@ -150,7 +150,7 @@ php bin/routejet migrate --path=/absolute/path/migrations
 For the Compose SQLite volume, execute migrations inside the PHP container so they target container data:
 
 ```sh
-docker compose exec --user www-data php php bin/routejet migrate
+docker compose exec --user www-data php php routejet migrate
 ```
 
 The example command runs as the FPM worker user so a newly created SQLite file remains writable by requests. Do not run a host CLI migration and assume it changed the separate named volume. Deployment credentials may need DDL privileges; ordinary request-time application credentials should have only the data privileges they need.

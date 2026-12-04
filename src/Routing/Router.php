@@ -154,7 +154,7 @@ final class Router
     {
         if (($table['version'] ?? null) !== 2 || !is_array($table['static'] ?? null)
             || !is_array($table['staticMiddleware'] ?? null) || !is_array($table['dynamic'] ?? null)) {
-            throw new \RuntimeException('Invalid route cache. Rebuild it with php bin/routejet routes:cache.');
+            throw new \RuntimeException('Invalid route cache. Rebuild it with php routejet routes:cache.');
         }
         $router = new self();
         $router->static = $table['static'];

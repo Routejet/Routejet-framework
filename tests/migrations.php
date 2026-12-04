@@ -44,7 +44,7 @@ function migrationFile(string $path, string $up, string $down): void
 }
 function migrationCli(array $arguments, bool $success = true): string
 {
-    $process = proc_open([PHP_BINARY, dirname(__DIR__) . '/bin/routejet', ...$arguments],
+    $process = proc_open([PHP_BINARY, dirname(__DIR__) . '/routejet', ...$arguments],
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, null, ['bypass_shell' => true]);
     if (!is_resource($process)) { throw new RuntimeException('Cannot start CLI test.'); }
     fclose($pipes[0]);
