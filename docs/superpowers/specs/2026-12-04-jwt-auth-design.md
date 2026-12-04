@@ -67,7 +67,7 @@ The owner picked option 2.
 ],
 ```
 
-- When `enabled` is true, a secret shorter than 32 bytes (after base64url decoding if it decodes cleanly, otherwise raw bytes) is a configuration error: auth endpoints and the middleware fail with a generic 500 and a logged reason. No fallback secret is ever generated at runtime.
+- When `enabled` is true, the key is the base64url-decoded bytes if the secret decodes strictly to at least 32 bytes, otherwise the raw string; a key shorter than 32 bytes either way is a configuration error: auth endpoints and the middleware fail with a generic 500 and a logged reason. No fallback secret is ever generated at runtime.
 - New CLI command `php routejet auth:secret` prints a fresh 64-byte base64url secret. It does not write to `config.php`.
 - `bootstrap/app.php` passes `$config['auth']` and `$config['debug']` to a static `RouteJet\Auth\Auth::configure()`. If not configured explicitly, `Auth` loads `config.php` lazily, the same way `Database` does.
 
