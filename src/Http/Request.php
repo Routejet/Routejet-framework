@@ -9,6 +9,7 @@ final class Request
     private ?string $body;
     private bool $jsonParsed = false;
     private mixed $decodedJson = null;
+    private array $attributes = [];
 
     public function __construct(
         public readonly string $method,
@@ -68,6 +69,24 @@ final class Request
     public function query(string $key, mixed $default = null): mixed
     {
         return $this->query[$key] ?? $default;
+    }
+
+    public function withAttribute(string $name, mixed $value): self
+    {
+        $clone = clone $this;
+        $clone->attributes[$name] = $value;
+        return $clone;
+    }
+
+    public function attribute(string $name, mixed $default = null): mixed
+    {
+        return array_key_exists($name, $this->attributes) ? $this->attributes[$name] : $default;
+    }
+
+    public function ip(): string
+    {
+        $ip = $this->server['REMOTE_ADDR'] ?? '';
+        return is_string($ip) ? $ip : '';
     }
 
     public function header(string $name, ?string $default = null): ?string
